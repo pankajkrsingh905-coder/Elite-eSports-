@@ -1,0 +1,6 @@
+{
+  "name": "Elite E-Sports",
+  "description": "Scarfall competitive tournament platform with slot booking, dual wallets, real-time leaderboards, and admin management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,458 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user profile, device lock, wallet balances, and match statistics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "photo": { "type": "string", "maxLength": 1000 },
+        "gameName": { "type": "string", "maxLength": 40 },
+        "gameUID": { "type": "string", "maxLength": 40 },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9]+$" },
+        "referredBy": { "type": "string", "maxLength": 128 },
+        "referralRewarded": { "type": "boolean" },
+        "referralCount": { "type": "number" },
+        "referralEarnings": { "type": "number" },
+        "depositBalance": { "type": "number" },
+        "winningBalance": { "type": "number" },
+        "totalMatches": { "type": "number" },
+        "totalKills": { "type": "number" },
+        "totalWins": { "type": "number" },
+        "totalPrizeEarned": { "type": "number" },
+        "banned": { "type": "boolean" },
+        "termsAgreed": { "type": "boolean" },
+        "profileCompleted": { "type": "boolean" },
+        "deviceId": { "type": "string", "minLength": 6, "maxLength": 128 },
+        "fcmTokens": { "type": "array" },
+        "lastActionType": { "type": "string", "maxLength": 32 },
+        "lastActionRef": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "photo",
+        "gameName",
+        "gameUID",
+        "referralCode",
+        "referredBy",
+        "referralRewarded",
+        "referralCount",
+        "referralEarnings",
+        "depositBalance",
+        "winningBalance",
+        "totalMatches",
+        "totalKills",
+        "totalWins",
+        "totalPrizeEarned",
+        "banned",
+        "termsAgreed",
+        "profileCompleted",
+        "deviceId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII player ranking statistics for the Leaderboard.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameName": { "type": "string", "maxLength": 40 },
+        "photo": { "type": "string", "maxLength": 1000 },
+        "totalMatches": { "type": "number" },
+        "totalKills": { "type": "number" },
+        "totalWins": { "type": "number" },
+        "totalPrizeEarned": { "type": "number" },
+        "weeklyMatches": { "type": "number" },
+        "weeklyKills": { "type": "number" },
+        "weeklyWins": { "type": "number" },
+        "weeklyPrizeEarned": { "type": "number" },
+        "weekKey": { "type": "string", "maxLength": 16 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "gameName", "totalMatches", "totalKills", "totalWins", "totalPrizeEarned", "updatedAt"]
+    },
+    "DeviceLock": {
+      "title": "DeviceLock",
+      "description": "Binds a deviceId to a single Google account uid.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "minLength": 6, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "uid", "createdAt"]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Maps a unique referral code to its owner uid without exposing PII.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "createdAt"]
+    },
+    "UtrLock": {
+      "title": "UtrLock",
+      "description": "Uniqueness registry preventing UTR / transaction ID reuse.",
+      "type": "object",
+      "properties": {
+        "utr": { "type": "string", "minLength": 6, "maxLength": 48, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["utr", "uid", "requestId", "createdAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Scarfall tournament match metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "map": { "type": "string", "enum": ["Battle Ground", "TDM"] },
+        "mode": { "type": "string", "enum": ["solo", "duo", "squad", "1v1"] },
+        "entryFee": { "type": "number" },
+        "prizePool": { "type": "number" },
+        "perKillPrize": { "type": "number" },
+        "prizeDistribution": { "type": "array" },
+        "rules": { "type": "string", "maxLength": 4000 },
+        "startTime": { "type": "string", "format": "date-time" },
+        "joinCutoffMinutes": { "type": "number" },
+        "maxPlayers": { "type": "number" },
+        "slotsFilled": { "type": "number" },
+        "status": { "type": "string", "enum": ["upcoming", "live", "completed", "cancelled"] },
+        "reminderSent": { "type": "boolean" },
+        "resultsPosted": { "type": "boolean" },
+        "joinedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "map",
+        "mode",
+        "entryFee",
+        "prizePool",
+        "prizeDistribution",
+        "startTime",
+        "joinCutoffMinutes",
+        "maxPlayers",
+        "slotsFilled",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchSecret": {
+      "title": "MatchSecret",
+      "description": "Room ID and Password accessible only to joined participants and admin.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "maxLength": 64 },
+        "roomPassword": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "roomPassword", "updatedAt"]
+    },
+    "MatchParticipant": {
+      "title": "MatchParticipant",
+      "description": "Player registration and result record for a match.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "gameUID": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "photo": { "type": "string", "maxLength": 1000 },
+        "slotNumber": { "type": "number" },
+        "teammates": { "type": "array" },
+        "entryFee": { "type": "number" },
+        "depositDeducted": { "type": "number" },
+        "winningDeducted": { "type": "number" },
+        "rank": { "type": "number" },
+        "kills": { "type": "number" },
+        "prizeWon": { "type": "number" },
+        "refunded": { "type": "boolean" },
+        "prizePaid": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "matchId",
+        "gameName",
+        "gameUID",
+        "slotNumber",
+        "entryFee",
+        "depositDeducted",
+        "winningDeducted",
+        "refunded",
+        "prizePaid",
+        "joinedAt"
+      ]
+    },
+    "MatchSlot": {
+      "title": "MatchSlot",
+      "description": "Atomic slot lock preventing duplicate slot assignment.",
+      "type": "object",
+      "properties": {
+        "slotNumber": { "type": "number" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotNumber", "uid", "gameName", "createdAt"]
+    },
+    "AddMoneyRequest": {
+      "title": "AddMoneyRequest",
+      "description": "Deposit request submitted by user with UTR and optional screenshot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameName": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "utr": { "type": "string", "minLength": 6, "maxLength": 48, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "screenshotUrl": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "credited": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "amount", "utr", "status", "credited", "createdAt", "updatedAt"]
+    },
+    "WithdrawRequest": {
+      "title": "WithdrawRequest",
+      "description": "Withdrawal request from Winning Wallet held until admin approval or rejection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameName": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "upiId": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "settled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "amount", "upiId", "status", "settled", "createdAt", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable wallet ledger entry for deposits, winnings, fees, refunds, and rewards.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameName": { "type": "string", "maxLength": 40 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "add money",
+            "withdraw",
+            "entry fee",
+            "prize",
+            "refund",
+            "referral bonus",
+            "reel reward",
+            "manual add",
+            "manual deduct"
+          ]
+        },
+        "amount": { "type": "number" },
+        "wallet": { "type": "string", "enum": ["deposit", "winning", "both"] },
+        "balanceAfter": { "type": "number" },
+        "depositBalanceAfter": { "type": "number" },
+        "winningBalanceAfter": { "type": "number" },
+        "note": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "type", "amount", "wallet", "balanceAfter", "note", "createdAt"]
+    },
+    "ReelSubmission": {
+      "title": "ReelSubmission",
+      "description": "User submitted YouTube or Instagram reel URL for admin coin reward.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameName": { "type": "string", "maxLength": 40 },
+        "platform": { "type": "string", "enum": ["YouTube", "Instagram"] },
+        "reelUrl": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rewardCoins": { "type": "number" },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "platform", "reelUrl", "status", "rewardCoins", "createdAt", "updatedAt"]
+    },
+    "ProfileChangeRequest": {
+      "title": "ProfileChangeRequest",
+      "description": "Admin-approved request to update Game Name and Game UID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentGameName": { "type": "string", "maxLength": 40 },
+        "currentGameUID": { "type": "string", "maxLength": 40 },
+        "requestedGameName": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "requestedGameUID": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "requestedGameName", "requestedGameUID", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User or global notification entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "category": { "type": "string", "enum": ["wallet", "match", "referral", "reel", "notice", "profile"] },
+        "readBy": { "type": "array" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "title", "body", "category", "read", "createdAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Admin-managed notices and coin offers shown on Home banner and Notices feed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "badgeText": { "type": "string", "maxLength": 40 },
+        "isOffer": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "message", "isOffer", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global platform configuration managed exclusively by the admin.",
+      "type": "object",
+      "properties": {
+        "upiId": { "type": "string", "maxLength": 120 },
+        "qrCodeUrl": { "type": "string", "maxLength": 1000 },
+        "minAddMoney": { "type": "number" },
+        "maxAddMoney": { "type": "number" },
+        "minWithdraw": { "type": "number" },
+        "maxWithdraw": { "type": "number" },
+        "referralBonus": { "type": "number" },
+        "helplineNumber": { "type": "string", "maxLength": 30 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "pushMinutesBeforeMatch": { "type": "number" },
+        "rulesText": { "type": "string", "maxLength": 15000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "upiId",
+        "qrCodeUrl",
+        "minAddMoney",
+        "maxAddMoney",
+        "minWithdraw",
+        "maxWithdraw",
+        "referralBonus",
+        "helplineNumber",
+        "youtubeUrl",
+        "pushMinutesBeforeMatch",
+        "rulesText",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account, wallets, device ID, and stats."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII leaderboard entries."
+    },
+    "/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceLock" },
+      "description": "One-device-one-account binding registry."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Referral code ownership lookup."
+    },
+    "/utrs/{utrId}": {
+      "schema": { "$ref": "#/entities/UtrLock" },
+      "description": "Unique UTR registry preventing duplicate deposit claims."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Tournament matches across Battle Ground, TDM, and 1v1."
+    },
+    "/matches/{matchId}/secrets/room": {
+      "schema": { "$ref": "#/entities/MatchSecret" },
+      "description": "Hidden Room ID and Password readable only by joined players and admin."
+    },
+    "/matches/{matchId}/participants/{userId}": {
+      "schema": { "$ref": "#/entities/MatchParticipant" },
+      "description": "Joined players, slot numbers, teammates, and match results."
+    },
+    "/matches/{matchId}/slots/{slotId}": {
+      "schema": { "$ref": "#/entities/MatchSlot" },
+      "description": "Atomic slot lock documents."
+    },
+    "/addMoneyRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AddMoneyRequest" },
+      "description": "User deposit requests."
+    },
+    "/withdrawRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/WithdrawRequest" },
+      "description": "User withdrawal requests."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable wallet transaction ledger."
+    },
+    "/reelSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ReelSubmission" },
+      "description": "User reel links submitted for admin reward."
+    },
+    "/profileChangeRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ProfileChangeRequest" },
+      "description": "User requests to change Game Name / Game UID."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "In-app notifications for users."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/Notice" },
+      "description": "Admin notices and promotional coin offers."
+    },
+    "/settings/app": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global app configuration, payment UPI/QR, limits, and rules."
+    }
+  }
+}

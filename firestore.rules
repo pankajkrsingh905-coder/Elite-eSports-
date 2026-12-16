@@ -1,0 +1,878 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives & Identity Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Bootstrapped Admin Check (single email constant + verified email check)
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'pankajsingh30556@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUser(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'name', 'email', 'photo', 'gameName', 'gameUID',
+          'referralCode', 'referredBy', 'referralRewarded', 'referralCount', 'referralEarnings',
+          'depositBalance', 'winningBalance', 'totalMatches', 'totalKills', 'totalWins', 'totalPrizeEarned',
+          'banned', 'termsAgreed', 'profileCompleted', 'deviceId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'photo', 'gameName', 'gameUID',
+          'referralCode', 'referredBy', 'referralRewarded', 'referralCount', 'referralEarnings',
+          'depositBalance', 'winningBalance', 'totalMatches', 'totalKills', 'totalWins', 'totalPrizeEarned',
+          'banned', 'termsAgreed', 'profileCompleted', 'deviceId', 'fcmTokens',
+          'lastActionType', 'lastActionRef', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidString(data.name, 1, 120) &&
+        isValidString(data.email, 3, 180) &&
+        isValidString(data.photo, 0, 1000) &&
+        isValidString(data.gameName, 0, 40) &&
+        isValidString(data.gameUID, 0, 40) &&
+        data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24 && data.referralCode.matches('^[A-Z0-9]+$') &&
+        isValidString(data.referredBy, 0, 128) &&
+        data.referralRewarded is bool &&
+        isNonNegNumber(data.referralCount) &&
+        isNonNegNumber(data.referralEarnings) &&
+        isNonNegNumber(data.depositBalance) &&
+        isNonNegNumber(data.winningBalance) &&
+        isNonNegNumber(data.totalMatches) &&
+        isNonNegNumber(data.totalKills) &&
+        isNonNegNumber(data.totalWins) &&
+        isNonNegNumber(data.totalPrizeEarned) &&
+        data.banned is bool &&
+        data.termsAgreed is bool &&
+        data.profileCompleted is bool &&
+        isValidId(data.deviceId) &&
+        (!('fcmTokens' in data) || (data.fcmTokens is list && data.fcmTokens.size() <= 10 && (data.fcmTokens.size() == 0 || data.fcmTokens[0] is string))) &&
+        (!('lastActionType' in data) || isValidString(data.lastActionType, 0, 32)) &&
+        (!('lastActionRef' in data) || isValidString(data.lastActionRef, 0, 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboard(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'gameName', 'photo', 'totalMatches', 'totalKills', 'totalWins', 'totalPrizeEarned',
+          'weeklyMatches', 'weeklyKills', 'weeklyWins', 'weeklyPrizeEarned', 'weekKey', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'gameName', 'photo', 'totalMatches', 'totalKills', 'totalWins', 'totalPrizeEarned',
+          'weeklyMatches', 'weeklyKills', 'weeklyWins', 'weeklyPrizeEarned', 'weekKey', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidString(data.gameName, 0, 40) &&
+        isValidString(data.photo, 0, 1000) &&
+        isNonNegNumber(data.totalMatches) &&
+        isNonNegNumber(data.totalKills) &&
+        isNonNegNumber(data.totalWins) &&
+        isNonNegNumber(data.totalPrizeEarned) &&
+        isNonNegNumber(data.weeklyMatches) &&
+        isNonNegNumber(data.weeklyKills) &&
+        isNonNegNumber(data.weeklyWins) &&
+        isNonNegNumber(data.weeklyPrizeEarned) &&
+        isValidString(data.weekKey, 4, 16) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceLock(data, deviceId) {
+      return data.keys().hasAll(['deviceId', 'uid', 'createdAt']) &&
+        data.keys().hasOnly(['deviceId', 'uid', 'createdAt']) &&
+        data.deviceId == deviceId &&
+        isValidId(data.uid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferralCode(data, code) {
+      return data.keys().hasAll(['code', 'ownerUid', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'ownerUid', 'createdAt']) &&
+        data.code == code &&
+        code.matches('^[A-Z0-9]+$') &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUtrLock(data, utrId) {
+      return data.keys().hasAll(['utr', 'uid', 'requestId', 'createdAt']) &&
+        data.keys().hasOnly(['utr', 'uid', 'requestId', 'createdAt']) &&
+        data.utr == utrId &&
+        utrId.size() >= 6 && utrId.size() <= 48 &&
+        isValidId(data.uid) &&
+        isValidId(data.requestId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMatch(data, matchId) {
+      return data.keys().hasAll([
+          'id', 'title', 'map', 'mode', 'entryFee', 'prizePool', 'perKillPrize',
+          'prizeDistribution', 'rules', 'startTime', 'joinCutoffMinutes',
+          'maxPlayers', 'slotsFilled', 'status', 'reminderSent', 'resultsPosted',
+          'joinedUids', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'map', 'mode', 'entryFee', 'prizePool', 'perKillPrize',
+          'prizeDistribution', 'rules', 'startTime', 'joinCutoffMinutes',
+          'maxPlayers', 'slotsFilled', 'status', 'reminderSent', 'resultsPosted',
+          'joinedUids', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == matchId &&
+        isValidString(data.title, 2, 100) &&
+        data.map in ['Battle Ground', 'TDM'] &&
+        data.mode in ['solo', 'duo', 'squad', '1v1'] &&
+        isNonNegNumber(data.entryFee) &&
+        isNonNegNumber(data.prizePool) &&
+        isNonNegNumber(data.perKillPrize) &&
+        data.prizeDistribution is list && data.prizeDistribution.size() <= 20 &&
+        (data.prizeDistribution.size() == 0 || data.prizeDistribution[0] is map) &&
+        isValidString(data.rules, 0, 4000) &&
+        data.startTime is timestamp &&
+        data.joinCutoffMinutes is int && data.joinCutoffMinutes >= 0 && data.joinCutoffMinutes <= 1440 &&
+        data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 200 &&
+        data.slotsFilled is int && data.slotsFilled >= 0 && data.slotsFilled <= data.maxPlayers &&
+        data.status in ['upcoming', 'live', 'completed', 'cancelled'] &&
+        data.reminderSent is bool &&
+        data.resultsPosted is bool &&
+        data.joinedUids is list && data.joinedUids.size() <= 200 &&
+        (data.joinedUids.size() == 0 || data.joinedUids[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMatchSecret(data) {
+      return data.keys().hasAll(['roomId', 'roomPassword', 'updatedAt']) &&
+        data.keys().hasOnly(['roomId', 'roomPassword', 'updatedAt']) &&
+        isValidString(data.roomId, 0, 64) &&
+        isValidString(data.roomPassword, 0, 64) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidParticipant(data, matchId, userId) {
+      return data.keys().hasAll([
+          'uid', 'matchId', 'gameName', 'gameUID', 'photo', 'slotNumber',
+          'teammates', 'entryFee', 'depositDeducted', 'winningDeducted',
+          'rank', 'kills', 'prizeWon', 'refunded', 'prizePaid', 'joinedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'matchId', 'gameName', 'gameUID', 'photo', 'slotNumber',
+          'teammates', 'entryFee', 'depositDeducted', 'winningDeducted',
+          'rank', 'kills', 'prizeWon', 'refunded', 'prizePaid', 'joinedAt'
+        ]) &&
+        data.uid == userId &&
+        data.matchId == matchId &&
+        isValidString(data.gameName, 1, 40) &&
+        isValidString(data.gameUID, 1, 40) &&
+        isValidString(data.photo, 0, 1000) &&
+        data.slotNumber is int && data.slotNumber >= 1 && data.slotNumber <= 200 &&
+        data.teammates is list && data.teammates.size() <= 4 &&
+        (data.teammates.size() == 0 || data.teammates[0] is map) &&
+        isNonNegNumber(data.entryFee) &&
+        isNonNegNumber(data.depositDeducted) &&
+        isNonNegNumber(data.winningDeducted) &&
+        isNonNegNumber(data.rank) &&
+        isNonNegNumber(data.kills) &&
+        isNonNegNumber(data.prizeWon) &&
+        data.refunded is bool &&
+        data.prizePaid is bool &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidSlot(data, slotId) {
+      return data.keys().hasAll(['slotNumber', 'uid', 'gameName', 'createdAt']) &&
+        data.keys().hasOnly(['slotNumber', 'uid', 'gameName', 'createdAt']) &&
+        data.slotNumber is int && data.slotNumber >= 1 && data.slotNumber <= 200 &&
+        string(data.slotNumber) == slotId &&
+        isValidId(data.uid) &&
+        isValidString(data.gameName, 1, 40) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAddMoneyRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'gameName', 'amount', 'utr', 'screenshotUrl',
+          'status', 'adminNote', 'credited', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'gameName', 'amount', 'utr', 'screenshotUrl',
+          'status', 'adminNote', 'credited', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == requestId &&
+        isValidId(data.uid) &&
+        isValidString(data.gameName, 0, 40) &&
+        (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 1000000 &&
+        data.utr is string && data.utr.size() >= 6 && data.utr.size() <= 48 && data.utr.matches('^[A-Za-z0-9_\\-]+$') &&
+        isValidString(data.screenshotUrl, 0, 1000) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isValidString(data.adminNote, 0, 300) &&
+        data.credited is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'gameName', 'amount', 'upiId',
+          'status', 'adminNote', 'settled', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'gameName', 'amount', 'upiId',
+          'status', 'adminNote', 'settled', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == requestId &&
+        isValidId(data.uid) &&
+        isValidString(data.gameName, 0, 40) &&
+        (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 1000000 &&
+        isValidString(data.upiId, 3, 100) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isValidString(data.adminNote, 0, 300) &&
+        data.settled is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, txId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'gameName', 'type', 'amount', 'wallet',
+          'balanceAfter', 'depositBalanceAfter', 'winningBalanceAfter',
+          'note', 'referenceId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'gameName', 'type', 'amount', 'wallet',
+          'balanceAfter', 'depositBalanceAfter', 'winningBalanceAfter',
+          'note', 'referenceId', 'createdAt'
+        ]) &&
+        data.id == txId &&
+        isValidId(data.uid) &&
+        isValidString(data.gameName, 0, 40) &&
+        data.type in [
+          'add money', 'withdraw', 'entry fee', 'prize',
+          'refund', 'referral bonus', 'reel reward', 'manual add', 'manual deduct'
+        ] &&
+        isNonNegNumber(data.amount) &&
+        data.wallet in ['deposit', 'winning', 'both'] &&
+        isNonNegNumber(data.balanceAfter) &&
+        isNonNegNumber(data.depositBalanceAfter) &&
+        isNonNegNumber(data.winningBalanceAfter) &&
+        isValidString(data.note, 1, 300) &&
+        isValidString(data.referenceId, 0, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReelSubmission(data, submissionId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'gameName', 'platform', 'reelUrl',
+          'status', 'rewardCoins', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'gameName', 'platform', 'reelUrl',
+          'status', 'rewardCoins', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == submissionId &&
+        isValidId(data.uid) &&
+        isValidString(data.gameName, 0, 40) &&
+        data.platform in ['YouTube', 'Instagram'] &&
+        isValidString(data.reelUrl, 10, 500) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isNonNegNumber(data.rewardCoins) &&
+        isValidString(data.adminNote, 0, 300) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProfileChangeRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'currentGameName', 'currentGameUID',
+          'requestedGameName', 'requestedGameUID', 'reason',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'currentGameName', 'currentGameUID',
+          'requestedGameName', 'requestedGameUID', 'reason',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == requestId &&
+        isValidId(data.uid) &&
+        isValidString(data.currentGameName, 0, 40) &&
+        isValidString(data.currentGameUID, 0, 40) &&
+        isValidString(data.requestedGameName, 2, 40) &&
+        isValidString(data.requestedGameUID, 2, 40) &&
+        isValidString(data.reason, 0, 300) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, notificationId) {
+      return data.keys().hasAll(['id', 'uid', 'title', 'body', 'category', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'title', 'body', 'category', 'read', 'createdAt']) &&
+        data.id == notificationId &&
+        isValidString(data.uid, 1, 128) &&
+        isValidString(data.title, 1, 120) &&
+        isValidString(data.body, 1, 600) &&
+        data.category in ['wallet', 'match', 'referral', 'reel', 'notice', 'profile'] &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotice(data, noticeId) {
+      return data.keys().hasAll(['id', 'title', 'message', 'badgeText', 'isOffer', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'message', 'badgeText', 'isOffer', 'createdAt', 'updatedAt']) &&
+        data.id == noticeId &&
+        isValidString(data.title, 2, 120) &&
+        isValidString(data.message, 2, 1000) &&
+        isValidString(data.badgeText, 0, 40) &&
+        data.isOffer is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'upiId', 'qrCodeUrl', 'minAddMoney', 'maxAddMoney',
+          'minWithdraw', 'maxWithdraw', 'referralBonus', 'helplineNumber',
+          'youtubeUrl', 'pushMinutesBeforeMatch', 'rulesText', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'upiId', 'qrCodeUrl', 'minAddMoney', 'maxAddMoney',
+          'minWithdraw', 'maxWithdraw', 'referralBonus', 'helplineNumber',
+          'youtubeUrl', 'pushMinutesBeforeMatch', 'rulesText', 'updatedAt'
+        ]) &&
+        isValidString(data.upiId, 0, 120) &&
+        isValidString(data.qrCodeUrl, 0, 1000) &&
+        isNonNegNumber(data.minAddMoney) &&
+        isNonNegNumber(data.maxAddMoney) &&
+        data.maxAddMoney >= data.minAddMoney &&
+        isNonNegNumber(data.minWithdraw) &&
+        isNonNegNumber(data.maxWithdraw) &&
+        data.maxWithdraw >= data.minWithdraw &&
+        isNonNegNumber(data.referralBonus) &&
+        isValidString(data.helplineNumber, 0, 30) &&
+        isValidString(data.youtubeUrl, 0, 300) &&
+        isNonNegNumber(data.pushMinutesBeforeMatch) &&
+        isValidString(data.rulesText, 0, 15000) &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().depositBalance == 0 &&
+        incoming().winningBalance == 0 &&
+        incoming().totalMatches == 0 &&
+        incoming().totalKills == 0 &&
+        incoming().totalWins == 0 &&
+        incoming().totalPrizeEarned == 0 &&
+        incoming().referralCount == 0 &&
+        incoming().referralEarnings == 0 &&
+        incoming().referralRewarded == false &&
+        incoming().banned == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/devices/$(incoming().deviceId)) &&
+        getAfter(/databases/$(database)/documents/devices/$(incoming().deviceId)).data.uid == userId &&
+        existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)) &&
+        getAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)).data.ownerUid == userId;
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isVerifiedUser() &&
+            isOwner(userId) &&
+            existing().banned == false &&
+            incoming().banned == existing().banned &&
+            incoming().referralCode == existing().referralCode &&
+            incoming().referralRewarded == existing().referralRewarded &&
+            incoming().referralCount == existing().referralCount &&
+            incoming().referralEarnings == existing().referralEarnings &&
+            incoming().deviceId == existing().deviceId &&
+            incoming().totalKills == existing().totalKills &&
+            incoming().totalWins == existing().totalWins &&
+            incoming().totalPrizeEarned == existing().totalPrizeEarned && (
+              // Action 1: Onboarding / Terms / FCM tokens
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'gameName', 'gameUID', 'referredBy', 'termsAgreed', 'profileCompleted', 'fcmTokens', 'updatedAt'
+                ]) &&
+                incoming().depositBalance == existing().depositBalance &&
+                incoming().winningBalance == existing().winningBalance &&
+                incoming().totalMatches == existing().totalMatches &&
+                (existing().termsAgreed == false || incoming().termsAgreed == true) &&
+                (
+                  existing().profileCompleted == false || (
+                    incoming().gameName == existing().gameName &&
+                    incoming().gameUID == existing().gameUID &&
+                    incoming().referredBy == existing().referredBy
+                  )
+                )
+              ) ||
+              // Action 2: Atomic Match Join Deduction (Deposit-first)
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'depositBalance', 'winningBalance', 'totalMatches', 'lastActionType', 'lastActionRef', 'updatedAt'
+                ]) &&
+                incoming().lastActionType == 'join' &&
+                isValidId(incoming().lastActionRef) &&
+                !exists(/databases/$(database)/documents/matches/$(incoming().lastActionRef)/participants/$(userId)) &&
+                existsAfter(/databases/$(database)/documents/matches/$(incoming().lastActionRef)/participants/$(userId)) &&
+                (existing().depositBalance - incoming().depositBalance) >= 0 &&
+                (existing().winningBalance - incoming().winningBalance) >= 0 &&
+                (
+                  (existing().depositBalance - incoming().depositBalance) +
+                  (existing().winningBalance - incoming().winningBalance)
+                ) == get(/databases/$(database)/documents/matches/$(incoming().lastActionRef)).data.entryFee &&
+                (
+                  (existing().depositBalance - incoming().depositBalance) == existing().depositBalance ||
+                  (existing().winningBalance - incoming().winningBalance) == 0
+                ) &&
+                incoming().totalMatches == existing().totalMatches + 1
+              ) ||
+              // Action 3: Atomic Withdraw Hold (Winning wallet only)
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'winningBalance', 'lastActionType', 'lastActionRef', 'updatedAt'
+                ]) &&
+                incoming().lastActionType == 'withdraw' &&
+                isValidId(incoming().lastActionRef) &&
+                !exists(/databases/$(database)/documents/withdrawRequests/$(incoming().lastActionRef)) &&
+                existsAfter(/databases/$(database)/documents/withdrawRequests/$(incoming().lastActionRef)) &&
+                getAfter(/databases/$(database)/documents/withdrawRequests/$(incoming().lastActionRef)).data.uid == userId &&
+                getAfter(/databases/$(database)/documents/withdrawRequests/$(incoming().lastActionRef)).data.status == 'pending' &&
+                (existing().winningBalance - incoming().winningBalance) == getAfter(/databases/$(database)/documents/withdrawRequests/$(incoming().lastActionRef)).data.amount &&
+                incoming().depositBalance == existing().depositBalance
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.totalMatches >= 0;
+
+      allow create: if isVerifiedUser() &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        isValidLeaderboard(incoming(), userId) &&
+        incoming().totalMatches == 0 &&
+        incoming().totalKills == 0 &&
+        incoming().totalWins == 0 &&
+        incoming().totalPrizeEarned == 0 &&
+        incoming().weeklyMatches == 0 &&
+        incoming().weeklyKills == 0 &&
+        incoming().weeklyWins == 0 &&
+        incoming().weeklyPrizeEarned == 0 &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidLeaderboard(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isVerifiedUser() &&
+            isOwner(userId) &&
+            incoming().totalKills == existing().totalKills &&
+            incoming().totalWins == existing().totalWins &&
+            incoming().totalPrizeEarned == existing().totalPrizeEarned &&
+            incoming().weeklyKills == existing().weeklyKills &&
+            incoming().weeklyWins == existing().weeklyWins &&
+            incoming().weeklyPrizeEarned == existing().weeklyPrizeEarned && (
+              // Action: Initial profile setup
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['gameName', 'photo', 'updatedAt']) &&
+                incoming().totalMatches == existing().totalMatches &&
+                incoming().weeklyMatches == existing().weeklyMatches &&
+                get(/databases/$(database)/documents/users/$(userId)).data.profileCompleted == false
+              ) ||
+              // Action: Increment match count during atomic match join
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['totalMatches', 'weeklyMatches', 'weekKey', 'updatedAt']) &&
+                incoming().totalMatches == existing().totalMatches + 1 &&
+                getAfter(/databases/$(database)/documents/users/$(userId)).data.lastActionType == 'join'
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /devices/{deviceId} {
+      allow get: if isSignedIn() && isValidId(deviceId);
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(deviceId) &&
+        isValidDeviceLock(incoming(), deviceId) &&
+        !exists(/databases/$(database)/documents/devices/$(deviceId)) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isAdmin() && isValidId(deviceId);
+    }
+
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(code) &&
+        isValidReferralCode(incoming(), code) &&
+        !exists(/databases/$(database)/documents/referralCodes/$(code)) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isAdmin() && isValidId(code);
+    }
+
+    match /utrs/{utrId} {
+      allow get: if isSignedIn() && isValidId(utrId);
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(utrId) &&
+        isValidUtrLock(incoming(), utrId) &&
+        !exists(/databases/$(database)/documents/utrs/$(utrId)) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isAdmin() && isValidId(utrId);
+    }
+
+    match /matches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId);
+      allow list: if isSignedIn() && resource.data.status in ['upcoming', 'live', 'completed', 'cancelled'];
+
+      allow create: if isAdmin() &&
+        isValidId(matchId) &&
+        isValidMatch(incoming(), matchId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(matchId) &&
+        isValidMatch(incoming(), matchId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isVerifiedUser() &&
+            existing().status == 'upcoming' &&
+            existing().resultsPosted == false &&
+            request.time < existing().startTime - duration.value(existing().joinCutoffMinutes, 'm') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['slotsFilled', 'joinedUids', 'updatedAt']) &&
+            incoming().slotsFilled == existing().slotsFilled + 1 &&
+            incoming().slotsFilled <= existing().maxPlayers &&
+            incoming().joinedUids.hasAll(existing().joinedUids) &&
+            incoming().joinedUids.size() == existing().joinedUids.size() + 1 &&
+            request.auth.uid in incoming().joinedUids &&
+            !exists(/databases/$(database)/documents/matches/$(matchId)/participants/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/matches/$(matchId)/participants/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(matchId);
+
+      match /secrets/room {
+        allow get: if isValidId(matchId) && (
+          isAdmin() ||
+          (isSignedIn() && exists(/databases/$(database)/documents/matches/$(matchId)/participants/$(request.auth.uid)))
+        );
+        allow list: if false;
+        allow create, update: if isAdmin() &&
+          isValidId(matchId) &&
+          isValidMatchSecret(incoming()) &&
+          incoming().updatedAt == request.time;
+        allow delete: if isAdmin() && isValidId(matchId);
+      }
+
+      match /participants/{userId} {
+        allow get: if isSignedIn() && isValidId(matchId) && isValidId(userId);
+        allow list: if isSignedIn() && resource.data.matchId == matchId;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(matchId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          isValidParticipant(incoming(), matchId, userId) &&
+          !exists(/databases/$(database)/documents/matches/$(matchId)/participants/$(userId)) &&
+          get(/databases/$(database)/documents/matches/$(matchId)).data.status == 'upcoming' &&
+          request.time < get(/databases/$(database)/documents/matches/$(matchId)).data.startTime - duration.value(get(/databases/$(database)/documents/matches/$(matchId)).data.joinCutoffMinutes, 'm') &&
+          get(/databases/$(database)/documents/matches/$(matchId)).data.slotsFilled < get(/databases/$(database)/documents/matches/$(matchId)).data.maxPlayers &&
+          incoming().entryFee == get(/databases/$(database)/documents/matches/$(matchId)).data.entryFee &&
+          (incoming().depositDeducted + incoming().winningDeducted) == incoming().entryFee &&
+          existsAfter(/databases/$(database)/documents/matches/$(matchId)/slots/$(string(incoming().slotNumber))) &&
+          incoming().refunded == false &&
+          incoming().prizePaid == false &&
+          incoming().rank == 0 &&
+          incoming().kills == 0 &&
+          incoming().prizeWon == 0 &&
+          incoming().joinedAt == request.time;
+
+        allow update: if isAdmin() &&
+          isValidId(matchId) &&
+          isValidId(userId) &&
+          isValidParticipant(incoming(), matchId, userId) &&
+          incoming().uid == existing().uid &&
+          incoming().matchId == existing().matchId &&
+          incoming().joinedAt == existing().joinedAt;
+
+        allow delete: if isAdmin() && isValidId(matchId) && isValidId(userId);
+      }
+
+      match /slots/{slotId} {
+        allow get: if isSignedIn() && isValidId(matchId) && isValidId(slotId);
+        allow list: if isSignedIn() && resource.data.slotNumber >= 1;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(matchId) &&
+          isValidId(slotId) &&
+          isValidSlot(incoming(), slotId) &&
+          !exists(/databases/$(database)/documents/matches/$(matchId)/slots/$(slotId)) &&
+          incoming().uid == request.auth.uid &&
+          existsAfter(/databases/$(database)/documents/matches/$(matchId)/participants/$(request.auth.uid)) &&
+          incoming().createdAt == request.time;
+
+        allow update, delete: if isAdmin() && isValidId(matchId) && isValidId(slotId);
+      }
+    }
+
+    match /addMoneyRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidAddMoneyRequest(incoming(), requestId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().credited == false &&
+        existsAfter(/databases/$(database)/documents/utrs/$(incoming().utr)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        isValidAddMoneyRequest(incoming(), requestId) &&
+        existing().status == 'pending' &&
+        existing().credited == false &&
+        incoming().uid == existing().uid &&
+        incoming().amount == existing().amount &&
+        incoming().utr == existing().utr &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    match /withdrawRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidWithdrawRequest(incoming(), requestId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().settled == false &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastActionRef == requestId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        isValidWithdrawRequest(incoming(), requestId) &&
+        existing().status == 'pending' &&
+        existing().settled == false &&
+        incoming().uid == existing().uid &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(txId) &&
+        isValidTransaction(incoming(), txId) &&
+        incoming().createdAt == request.time && (
+          isAdmin() || (
+            isVerifiedUser() &&
+            incoming().uid == request.auth.uid && (
+              (
+                incoming().type == 'entry fee' &&
+                isValidId(incoming().referenceId) &&
+                existsAfter(/databases/$(database)/documents/matches/$(incoming().referenceId)/participants/$(request.auth.uid))
+              ) ||
+              (
+                incoming().type == 'withdraw' &&
+                isValidId(incoming().referenceId) &&
+                existsAfter(/databases/$(database)/documents/withdrawRequests/$(incoming().referenceId))
+              )
+            )
+          )
+        );
+
+      allow update, delete: if false;
+    }
+
+    match /reelSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(submissionId) &&
+        isValidReelSubmission(incoming(), submissionId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().rewardCoins == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(submissionId) &&
+        isValidReelSubmission(incoming(), submissionId) &&
+        existing().status == 'pending' &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(submissionId);
+    }
+
+    match /profileChangeRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidProfileChangeRequest(incoming(), requestId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        isValidProfileChangeRequest(incoming(), requestId) &&
+        existing().status == 'pending' &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (
+        isAdmin() ||
+        (isSignedIn() && (resource.data.uid == request.auth.uid || resource.data.uid == 'ALL'))
+      );
+      allow list: if isAdmin() || (isSignedIn() && (resource.data.uid == request.auth.uid || resource.data.uid == 'ALL'));
+
+      allow create: if isValidId(notificationId) &&
+        isValidNotification(incoming(), notificationId) &&
+        incoming().createdAt == request.time && (
+          isAdmin() || (
+            isVerifiedUser() &&
+            incoming().uid == request.auth.uid &&
+            incoming().category in ['match', 'wallet']
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming(), notificationId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            isVerifiedUser() &&
+            existing().uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /notices/{noticeId} {
+      allow get: if isSignedIn() && isValidId(noticeId);
+      allow list: if isSignedIn() && resource.data.title is string;
+
+      allow create, update: if isAdmin() &&
+        isValidId(noticeId) &&
+        isValidNotice(incoming(), noticeId) &&
+        incoming().updatedAt == request.time &&
+        (request.method == 'create' ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt);
+
+      allow delete: if isAdmin() && isValidId(noticeId);
+    }
+
+    match /settings/app {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidAppSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
