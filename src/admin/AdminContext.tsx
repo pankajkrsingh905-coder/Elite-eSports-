@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import {
   subscribeAllAddMoneyRequests,
@@ -25,6 +25,8 @@ interface AdminContextValue {
   reelSubmissions: ReelSubmission[];
   profileChangeRequests: ProfileChangeRequest[];
   loading: boolean;
+  adminError: string | null;
+  clearAdminError: () => void;
 }
 
 const AdminContext = createContext<AdminContextValue | null>(null);
@@ -38,19 +40,48 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [reelSubmissions, setReelSubmissions] = useState<ReelSubmission[]>([]);
   const [profileChangeRequests, setProfileChangeRequests] = useState<ProfileChangeRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [adminError, setAdminError] = useState<string | null>(null);
+
+  const clearAdminError = useCallback(() => setAdminError(null), []);
 
   useEffect(() => {
     if (!authReady || !isAdmin) return;
     setLoading(true);
-    const u1 = subscribeAllUsers((list) => {
-      setUsers(list);
-      setLoading(false);
-    });
-    const u2 = subscribeAllAddMoneyRequests(setAddMoneyRequests);
-    const u3 = subscribeAllWithdrawRequests(setWithdrawRequests);
-    const u4 = subscribeAllTransactions(setTransactions);
-    const u5 = subscribeAllReelSubmissions(setReelSubmissions);
-    const u6 = subscribeAllProfileChangeRequests(setProfileChangeRequests);
+    setAdminError(null);
+
+    const reportError = (label: string) => (errMsg: string) => {
+      setAdminError((prev) => {
+        const entry = `${label}: ${errMsg}`;
+        if (!prev) return entry;
+        if (prev.includes(errMsg)) return prev;
+        return `${prev} | ${entry}`;
+      });
+    };
+
+    const u1 = subscribeAllUsers(
+      (list) => {
+        setUsers(list);
+        setLoading(false);
+      },
+      (errMsg) => {
+        setLoading(false);
+        reportError('Users')(errMsg);
+      }
+    );
+    const u2 = subscribeAllAddMoneyRequests(
+      setAddMoneyRequests,
+      reportError('Add-money requests')
+    );
+    const u3 = subscribeAllWithdrawRequests(
+      setWithdrawRequests,
+      reportError('Withdraw requests')
+    );
+    const u4 = subscribeAllTransactions(setTransactions, reportError('Transactions'));
+    const u5 = subscribeAllReelSubmissions(setReelSubmissions, reportError('Reel submissions'));
+    const u6 = subscribeAllProfileChangeRequests(
+      setProfileChangeRequests,
+      reportError('Profile requests')
+    );
 
     return () => {
       u1();
@@ -72,6 +103,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         reelSubmissions,
         profileChangeRequests,
         loading,
+        adminError,
+        clearAdminError,
       }}
     >
       {children}

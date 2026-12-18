@@ -35,7 +35,11 @@ export function JoinMatchModal({
   }, [teammateCount, match.id]);
 
   useEffect(() => {
-    const unsub = subscribeMatchSlots(match.id, setSlots);
+    const unsub = subscribeMatchSlots(
+      match.id,
+      setSlots,
+      (errMsg) => setError(`Failed to load slots: ${errMsg}`)
+    );
     return unsub;
   }, [match.id]);
 

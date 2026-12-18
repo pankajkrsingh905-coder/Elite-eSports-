@@ -52,9 +52,22 @@ export function formatCoins(amount: number | undefined | null): string {
   return `₹${val.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 }
 
+function toSafeDate(ts?: Timestamp | Date | null): Date | null {
+  if (!ts) return null;
+  if (ts instanceof Date) return Number.isNaN(ts.getTime()) ? null : ts;
+  if (typeof (ts as Timestamp).toDate === 'function') {
+    const d = (ts as Timestamp).toDate();
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof (ts as unknown as { seconds?: number }).seconds === 'number') {
+    return new Date((ts as unknown as { seconds: number }).seconds * 1000);
+  }
+  return null;
+}
+
 export function formatDateTime(ts?: Timestamp | Date | null): string {
-  if (!ts) return '—';
-  const date = ts instanceof Date ? ts : ts.toDate();
+  const date = toSafeDate(ts);
+  if (!date) return '—';
   return date.toLocaleString('en-IN', {
     day: '2-digit',
     month: 'short',
@@ -65,8 +78,8 @@ export function formatDateTime(ts?: Timestamp | Date | null): string {
 }
 
 export function formatDateOnly(ts?: Timestamp | Date | null): string {
-  if (!ts) return '—';
-  const date = ts instanceof Date ? ts : ts.toDate();
+  const date = toSafeDate(ts);
+  if (!date) return '—';
   return date.toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',

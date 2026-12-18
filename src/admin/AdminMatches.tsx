@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Ban,
   Edit3,
   KeyRound,
   Plus,
@@ -11,6 +12,7 @@ import {
 import { EmptyState } from '../components/EmptyState';
 import { useAuth } from '../hooks/useAuth';
 import {
+  cancelMatchAndRefund,
   createOrUpdateMatch,
   deleteMatchWithAutoRefund,
   postMatchResults,
@@ -30,13 +32,15 @@ import { formatCoins, formatDateTime } from '../utils/device';
 import { extractFriendlyError } from '../utils/firestoreError';
 
 function toLocalDatetimeInput(date: Date): string {
+  const safe = Number.isNaN(date.getTime()) ? new Date() : date;
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${safe.getFullYear()}-${pad(safe.getMonth() + 1)}-${pad(safe.getDate())}T${pad(safe.getHours())}:${pad(safe.getMinutes())}`;
 }
 
 export function AdminMatches() {
-  const { matches } = useAuth();
+  const { matches, matchesError, refreshMatches } = useAuth();
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [busyMatchId, setBusyMatchId] = useState<string | null>(null);
 
   // Create / Edit match modal
   const [formOpen, setFormOpen] = useState(false);
@@ -61,12 +65,14 @@ export function AdminMatches() {
     { rank: 3, label: '3rd Place', amount: 200 },
   ]);
   const [savingMatch, setSavingMatch] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Room ID/Password modal
   const [roomModalMatch, setRoomModalMatch] = useState<TournamentMatch | null>(null);
   const [roomId, setRoomId] = useState('');
   const [roomPassword, setRoomPassword] = useState('');
   const [savingRoom, setSavingRoom] = useState(false);
+  const [roomError, setRoomError] = useState<string | null>(null);
 
   // Post Results modal
   const [resultsMatch, setResultsMatch] = useState<TournamentMatch | null>(null);
@@ -75,33 +81,59 @@ export function AdminMatches() {
     Record<string, { rank: number; kills: number; prizeWon: number }>
   >({});
   const [postingResults, setPostingResults] = useState(false);
+  const [resultsError, setResultsError] = useState<string | null>(null);
+
+  // Cancel confirmation modal
+  const [cancellingMatch, setCancellingMatch] = useState<TournamentMatch | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelModalError, setCancelModalError] = useState<string | null>(null);
 
   // Delete confirmation modal
   const [deletingMatch, setDeletingMatch] = useState<TournamentMatch | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteModalError, setDeleteModalError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!roomModalMatch) return;
-    const unsub = subscribeMatchSecret(roomModalMatch.id, (sec) => {
-      setRoomId(sec?.roomId || '');
-      setRoomPassword(sec?.roomPassword || '');
-    });
+    setRoomError(null);
+    const unsub = subscribeMatchSecret(
+      roomModalMatch.id,
+      (sec) => {
+        setRoomId(sec?.roomId || '');
+        setRoomPassword(sec?.roomPassword || '');
+        setRoomError(null);
+      },
+      (errMsg) => {
+        setRoomError(errMsg);
+      }
+    );
     return unsub;
   }, [roomModalMatch]);
 
   useEffect(() => {
     if (!resultsMatch) return;
-    const unsub = subscribeMatchParticipants(resultsMatch.id, (parts) => {
-      setParticipants(parts);
-      const initial: Record<string, { rank: number; kills: number; prizeWon: number }> = {};
-      for (const p of parts) {
-        initial[p.uid] = { rank: p.rank || 0, kills: p.kills || 0, prizeWon: p.prizeWon || 0 };
+    setResultsError(null);
+    setParticipants([]);
+    const unsub = subscribeMatchParticipants(
+      resultsMatch.id,
+      (parts) => {
+        setParticipants(parts);
+        const initial: Record<string, { rank: number; kills: number; prizeWon: number }> = {};
+        for (const p of parts) {
+          initial[p.uid] = { rank: p.rank || 0, kills: p.kills || 0, prizeWon: p.prizeWon || 0 };
+        }
+        setResultRows(initial);
+        setResultsError(null);
+      },
+      (errMsg) => {
+        setResultsError(errMsg);
       }
-      setResultRows(initial);
-    });
+    );
     return unsub;
   }, [resultsMatch]);
 
   const openCreateModal = () => {
+    setFormError(null);
     setEditingMatchId(undefined);
     setTitle('');
     setMap('Battle Ground');
@@ -122,18 +154,21 @@ export function AdminMatches() {
   };
 
   const openEditModal = (m: TournamentMatch) => {
+    setFormError(null);
     setEditingMatchId(m.id);
-    setTitle(m.title);
-    setMap(m.map);
-    setMode(m.mode);
-    setEntryFee(String(m.entryFee));
-    setPrizePool(String(m.prizePool));
+    setTitle(m.title || '');
+    setMap(m.map || 'Battle Ground');
+    setMode(m.mode || 'solo');
+    setEntryFee(String(m.entryFee ?? 0));
+    setPrizePool(String(m.prizePool ?? 0));
     setPerKillPrize(String(m.perKillPrize || 0));
-    setStartTimeStr(toLocalDatetimeInput(m.startTime.toDate()));
-    setJoinCutoffMinutes(String(m.joinCutoffMinutes));
-    setMaxPlayers(String(m.maxPlayers));
+    const parsedStart =
+      m.startTime && typeof m.startTime.toDate === 'function' ? m.startTime.toDate() : new Date();
+    setStartTimeStr(toLocalDatetimeInput(parsedStart));
+    setJoinCutoffMinutes(String(m.joinCutoffMinutes ?? 10));
+    setMaxPlayers(String(m.maxPlayers ?? 100));
     setRules(m.rules || '');
-    setPrizeDistribution(m.prizeDistribution || []);
+    setPrizeDistribution(Array.isArray(m.prizeDistribution) ? m.prizeDistribution : []);
     setFormOpen(true);
   };
 
@@ -153,6 +188,7 @@ export function AdminMatches() {
   const handleSaveMatch = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    setFormError(null);
     setSavingMatch(true);
     try {
       await createOrUpdateMatch({
@@ -169,13 +205,17 @@ export function AdminMatches() {
         joinCutoffMinutes: Number(joinCutoffMinutes),
         maxPlayers: Number(maxPlayers),
       });
+      await refreshMatches();
       setFormOpen(false);
       setFeedback({
         type: 'ok',
         msg: editingMatchId ? 'Match updated successfully.' : 'New match created!',
       });
     } catch (err) {
-      setFeedback({ type: 'err', msg: extractFriendlyError(err) });
+      const msg = extractFriendlyError(err);
+      console.log('Save match failed:', err);
+      setFormError(msg);
+      setFeedback({ type: 'err', msg });
     } finally {
       setSavingMatch(false);
     }
@@ -184,45 +224,110 @@ export function AdminMatches() {
   const handleSaveRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!roomModalMatch) return;
+    setRoomError(null);
     setSavingRoom(true);
     try {
       await saveMatchRoomCredentials(roomModalMatch.id, roomId, roomPassword);
       setRoomModalMatch(null);
       setFeedback({ type: 'ok', msg: 'Room ID & Password saved (visible to joined players only).' });
     } catch (err) {
-      setFeedback({ type: 'err', msg: extractFriendlyError(err) });
+      const msg = extractFriendlyError(err);
+      console.log('Save room credentials failed:', err);
+      setRoomError(msg);
+      setFeedback({ type: 'err', msg });
     } finally {
       setSavingRoom(false);
     }
   };
 
-  const handleStatusChange = async (matchId: string, nextStatus: MatchStatus) => {
+  const handleStatusChange = async (match: TournamentMatch, nextStatus: MatchStatus) => {
+    if (nextStatus === match.status) return;
     setFeedback(null);
+
+    if (nextStatus === 'cancelled') {
+      setCancelModalError(null);
+      setCancellingMatch(match);
+      return;
+    }
+
+    setBusyMatchId(match.id);
     try {
-      await updateMatchStatus(matchId, nextStatus);
+      await updateMatchStatus(match.id, nextStatus);
+      await refreshMatches();
       setFeedback({
         type: 'ok',
-        msg:
-          nextStatus === 'cancelled'
-            ? 'Match cancelled and all joined players automatically refunded.'
-            : `Match status updated to ${nextStatus}.`,
+        msg: `Match "${match.title}" status updated to ${nextStatus}.`,
       });
     } catch (err) {
-      setFeedback({ type: 'err', msg: extractFriendlyError(err) });
+      const msg = extractFriendlyError(err);
+      console.log('Update match status failed:', err);
+      setFeedback({ type: 'err', msg });
+    } finally {
+      setBusyMatchId(null);
+    }
+  };
+
+  const handleConfirmCancelMatch = async () => {
+    if (!cancellingMatch || cancelling) return;
+    setCancelModalError(null);
+    setFeedback(null);
+    setCancelling(true);
+    try {
+      const target = cancellingMatch;
+      const result = await cancelMatchAndRefund(target.id);
+      await refreshMatches();
+      setCancellingMatch(null);
+
+      if (result.alreadyCancelled && result.refundedCount === 0) {
+        setFeedback({
+          type: 'ok',
+          msg: `"${target.title}" is already cancelled. No duplicate refunds were issued.`,
+        });
+      } else if (result.refundedCount === 0) {
+        setFeedback({
+          type: 'ok',
+          msg: `Match "${target.title}" cancelled. No joined players needed a refund.`,
+        });
+      } else {
+        setFeedback({
+          type: 'ok',
+          msg: `Match "${target.title}" cancelled. Refunded ${result.refundedCount} joined ${result.refundedCount === 1 ? 'player' : 'players'} and added wallet history entries.`,
+        });
+      }
+    } catch (err) {
+      const msg = extractFriendlyError(err);
+      console.log('Cancel match failed:', err);
+      setCancelModalError(msg);
+      setFeedback({ type: 'err', msg });
+    } finally {
+      setCancelling(false);
     }
   };
 
   const handleDeleteMatch = async () => {
-    if (!deletingMatch) return;
+    if (!deletingMatch || deleting) return;
+    setDeleteModalError(null);
+    setFeedback(null);
+    setDeleting(true);
     try {
-      await deleteMatchWithAutoRefund(deletingMatch.id);
+      const target = deletingMatch;
+      const result = await deleteMatchWithAutoRefund(target.id);
+      await refreshMatches();
+      setDeletingMatch(null);
       setFeedback({
         type: 'ok',
-        msg: `Deleted "${deletingMatch.title}" (unstarted joined players refunded automatically).`,
+        msg:
+          result.refundedCount > 0
+            ? `Deleted "${target.title}" and refunded ${result.refundedCount} joined ${result.refundedCount === 1 ? 'player' : 'players'}.`
+            : `Deleted "${target.title}" successfully.`,
       });
-      setDeletingMatch(null);
     } catch (err) {
-      setFeedback({ type: 'err', msg: extractFriendlyError(err) });
+      const msg = extractFriendlyError(err);
+      console.log('Delete match failed:', err);
+      setDeleteModalError(msg);
+      setFeedback({ type: 'err', msg });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -243,6 +348,7 @@ export function AdminMatches() {
   const handlePostResults = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resultsMatch) return;
+    setResultsError(null);
     setPostingResults(true);
     try {
       const payload = participants.map((p) => ({
@@ -252,13 +358,17 @@ export function AdminMatches() {
         prizeWon: resultRows[p.uid]?.prizeWon || 0,
       }));
       await postMatchResults({ matchId: resultsMatch.id, results: payload });
+      await refreshMatches();
       setResultsMatch(null);
       setFeedback({
         type: 'ok',
         msg: 'Results posted! Winnings, kills, wins, leaderboard, and referral bonuses updated.',
       });
     } catch (err) {
-      setFeedback({ type: 'err', msg: extractFriendlyError(err) });
+      const msg = extractFriendlyError(err);
+      console.log('Post results failed:', err);
+      setResultsError(msg);
+      setFeedback({ type: 'err', msg });
     } finally {
       setPostingResults(false);
     }
@@ -270,7 +380,7 @@ export function AdminMatches() {
         <div>
           <h2 className="text-3xl font-display font-extrabold text-white">Matches Manager</h2>
           <p className="text-xs text-zinc-400">
-            Create tournaments, set Room IDs, control live status, and post payouts
+            Create tournaments, set Room IDs, control live status, cancel with refunds, and post payouts
           </p>
         </div>
 
@@ -284,16 +394,37 @@ export function AdminMatches() {
         </button>
       </div>
 
+      {matchesError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl border bg-red-950/50 border-red-500/40 text-red-200 text-xs flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <span className="break-words">Failed to load matches: {matchesError}</span>
+        </div>
+      )}
+
       {feedback && (
         <div
-          className={`p-3.5 rounded-2xl border text-xs flex items-start gap-2.5 ${
+          role={feedback.type === 'err' ? 'alert' : 'status'}
+          className={`p-3.5 rounded-2xl border text-xs flex items-start justify-between gap-3 ${
             feedback.type === 'ok'
               ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
               : 'bg-red-950/50 border-red-500/40 text-red-200'
           }`}
         >
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{feedback.msg}</span>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words">{feedback.msg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Dismiss message"
+            className="text-current opacity-70 hover:opacity-100 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -305,73 +436,100 @@ export function AdminMatches() {
         />
       ) : (
         <div className="space-y-3">
-          {matches.map((m) => (
-            <div
-              key={m.id}
-              className="bg-[#111318] border border-zinc-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-display font-bold text-white">{m.title}</h3>
-                  <span className="text-xs font-semibold uppercase text-red-400">{m.status}</span>
+          {matches.map((m) => {
+            const canCancel = m.status === 'upcoming' || m.status === 'live';
+            const isBusy = busyMatchId === m.id;
+            return (
+              <div
+                key={m.id}
+                className="bg-[#111318] border border-zinc-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-display font-bold text-white">{m.title}</h3>
+                    <span className="text-xs font-semibold uppercase text-red-400">{m.status}</span>
+                  </div>
+                  <p className="text-xs text-zinc-400 tabular-nums">
+                    {m.map} · {(m.mode || 'solo').toUpperCase()} · Fee {formatCoins(m.entryFee)} ·
+                    Pool {formatCoins(m.prizePool)} · {m.slotsFilled ?? 0}/{m.maxPlayers ?? 0} slots
+                    {' · '}
+                    {formatDateTime(m.startTime)}
+                  </p>
                 </div>
-                <p className="text-xs text-zinc-400 tabular-nums">
-                  {m.map} · {m.mode.toUpperCase()} · Fee {formatCoins(m.entryFee)} · Pool{' '}
-                  {formatCoins(m.prizePool)} · {m.slotsFilled}/{m.maxPlayers} slots ·{' '}
-                  {formatDateTime(m.startTime)}
-                </p>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <select
+                    value={m.status}
+                    disabled={isBusy}
+                    onChange={(e) => handleStatusChange(m, e.target.value as MatchStatus)}
+                    className="min-h-[38px] px-3 rounded-xl bg-[#090B0F] border border-zinc-800 disabled:opacity-60 text-xs text-white"
+                  >
+                    <option value="upcoming">Upcoming</option>
+                    <option value="live">Live</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled (Auto-Refund)</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => setRoomModalMatch(m)}
+                    className="min-h-[38px] px-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+                    Room ID
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setResultsMatch(m)}
+                    className="min-h-[38px] px-3 rounded-xl bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-xs font-semibold text-amber-300 inline-flex items-center gap-1.5"
+                  >
+                    <Trophy className="w-3.5 h-3.5" />
+                    {m.resultsPosted ? 'Results Paid' : 'Post Results'}
+                  </button>
+
+                  {canCancel && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setCancelModalError(null);
+                        setCancellingMatch(m);
+                      }}
+                      className="min-h-[38px] px-3 rounded-xl bg-orange-950/40 border border-orange-600/50 hover:bg-orange-950/70 disabled:opacity-60 text-xs font-semibold text-orange-300 inline-flex items-center gap-1.5"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      Cancel Match
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(m)}
+                    aria-label="Edit match"
+                    title="Edit match"
+                    className="min-w-[38px] min-h-[38px] rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white flex items-center justify-center"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => {
+                      setDeleteModalError(null);
+                      setDeletingMatch(m);
+                    }}
+                    aria-label="Delete match"
+                    title="Delete match"
+                    className="min-w-[38px] min-h-[38px] rounded-xl bg-red-950/40 border border-red-800/50 text-red-400 hover:text-red-300 disabled:opacity-60 flex items-center justify-center"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <select
-                  value={m.status}
-                  onChange={(e) => handleStatusChange(m.id, e.target.value as MatchStatus)}
-                  className="min-h-[38px] px-3 rounded-xl bg-[#090B0F] border border-zinc-800 text-xs text-white"
-                >
-                  <option value="upcoming">Upcoming</option>
-                  <option value="live">Live</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled (Auto-Refund)</option>
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() => setRoomModalMatch(m)}
-                  className="min-h-[38px] px-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5"
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-                  Room ID
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setResultsMatch(m)}
-                  className="min-h-[38px] px-3 rounded-xl bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-xs font-semibold text-amber-300 inline-flex items-center gap-1.5"
-                >
-                  <Trophy className="w-3.5 h-3.5" />
-                  {m.resultsPosted ? 'Results Paid' : 'Post Results'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openEditModal(m)}
-                  aria-label="Edit match"
-                  className="min-w-[38px] min-h-[38px] rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white flex items-center justify-center"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setDeletingMatch(m)}
-                  aria-label="Delete match"
-                  className="min-w-[38px] min-h-[38px] rounded-xl bg-red-950/40 border border-red-800/50 text-red-400 hover:text-red-300 flex items-center justify-center"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -396,6 +554,16 @@ export function AdminMatches() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              {formError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-red-200 flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="break-words">{formError}</span>
+                </div>
+              )}
+
               <div className="space-y-1">
                 <label className="text-zinc-300 font-medium">Match Title</label>
                 <input
@@ -596,7 +764,7 @@ export function AdminMatches() {
               <button
                 type="submit"
                 disabled={savingMatch}
-                className="w-full min-h-[46px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-semibold"
+                className="w-full min-h-[46px] rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-sm font-semibold"
               >
                 {savingMatch ? 'Saving Match...' : editingMatchId ? 'Update Match' : 'Publish Match'}
               </button>
@@ -625,6 +793,15 @@ export function AdminMatches() {
             <p className="text-xs text-zinc-400">
               {roomModalMatch.title} — Only joined players can read these credentials.
             </p>
+            {roomError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span className="break-words">{roomError}</span>
+              </div>
+            )}
             <input
               type="text"
               value={roomId}
@@ -642,7 +819,7 @@ export function AdminMatches() {
             <button
               type="submit"
               disabled={savingRoom}
-              className="w-full min-h-[46px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-semibold"
+              className="w-full min-h-[46px] rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-sm font-semibold"
             >
               {savingRoom ? 'Saving...' : 'Save Room Credentials'}
             </button>
@@ -674,6 +851,16 @@ export function AdminMatches() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {resultsError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="break-words">{resultsError}</span>
+                </div>
+              )}
+
               {participants.length === 0 ? (
                 <p className="text-xs text-zinc-400">No players joined this match.</p>
               ) : (
@@ -752,6 +939,53 @@ export function AdminMatches() {
         </div>
       )}
 
+      {/* Cancel Match & Refund Confirmation */}
+      {cancellingMatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="max-w-sm w-full bg-[#111318] border border-zinc-800 rounded-3xl p-5 space-y-4">
+            <h3 className="text-xl font-display font-bold text-white">Cancel Match?</h3>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              This will set <span className="text-white">{cancellingMatch.title}</span> status to{' '}
+              <span className="text-orange-300 font-semibold">cancelled</span> and refund the entry
+              fee ({formatCoins(cancellingMatch.entryFee)}) to all{' '}
+              {cancellingMatch.slotsFilled ?? 0} joined{' '}
+              {(cancellingMatch.slotsFilled ?? 0) === 1 ? 'player' : 'players'} with a wallet
+              history entry. Players already refunded will be skipped automatically.
+            </p>
+            {cancelModalError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span className="break-words">{cancelModalError}</span>
+              </div>
+            )}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={() => {
+                  setCancellingMatch(null);
+                  setCancelModalError(null);
+                }}
+                className="flex-1 min-h-[42px] rounded-xl bg-zinc-900 border border-zinc-800 disabled:opacity-60 text-xs font-semibold text-zinc-300"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={handleConfirmCancelMatch}
+                className="flex-1 min-h-[42px] rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-60 text-xs font-semibold text-white"
+              >
+                {cancelling ? 'Cancelling...' : 'Cancel & Refund'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Delete Match Confirmation */}
       {deletingMatch && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
@@ -759,23 +993,42 @@ export function AdminMatches() {
             <h3 className="text-xl font-display font-bold text-white">Delete Match?</h3>
             <p className="text-xs text-zinc-400 leading-relaxed">
               This will permanently remove <span className="text-white">{deletingMatch.title}</span>.
-              If the match has not started yet, all {deletingMatch.slotsFilled} joined players will
-              be refunded automatically.
+              {deletingMatch.status === 'upcoming' && (deletingMatch.slotsFilled ?? 0) > 0
+                ? ` All ${deletingMatch.slotsFilled} joined ${deletingMatch.slotsFilled === 1 ? 'player' : 'players'} will be refunded automatically before deletion.`
+                : ' This action cannot be undone.'}
             </p>
+            {deleteModalError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span className="break-words">{deleteModalError}</span>
+              </div>
+            )}
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setDeletingMatch(null)}
-                className="flex-1 min-h-[42px] rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-300"
+                disabled={deleting}
+                onClick={() => {
+                  setDeletingMatch(null);
+                  setDeleteModalError(null);
+                }}
+                className="flex-1 min-h-[42px] rounded-xl bg-zinc-900 border border-zinc-800 disabled:opacity-60 text-xs font-semibold text-zinc-300"
               >
-                Cancel
+                Keep Match
               </button>
               <button
                 type="button"
+                disabled={deleting}
                 onClick={handleDeleteMatch}
-                className="flex-1 min-h-[42px] rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white"
+                className="flex-1 min-h-[42px] rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-60 text-xs font-semibold text-white"
               >
-                Delete & Refund
+                {deleting
+                  ? 'Deleting...'
+                  : deletingMatch.status === 'upcoming' && (deletingMatch.slotsFilled ?? 0) > 0
+                    ? 'Delete & Refund'
+                    : 'Delete Match'}
               </button>
             </div>
           </div>

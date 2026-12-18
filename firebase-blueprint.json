@@ -357,6 +357,7 @@
       "type": "object",
       "properties": {
         "upiId": { "type": "string", "maxLength": 120 },
+        "qrImage": { "type": "string", "maxLength": 950000 },
         "qrCodeUrl": { "type": "string", "maxLength": 1000 },
         "minAddMoney": { "type": "number" },
         "maxAddMoney": { "type": "number" },
@@ -371,7 +372,6 @@
       },
       "required": [
         "upiId",
-        "qrCodeUrl",
         "minAddMoney",
         "maxAddMoney",
         "minWithdraw",
@@ -383,6 +383,17 @@
         "rulesText",
         "updatedAt"
       ]
+    },
+    "PaymentSettings": {
+      "title": "PaymentSettings",
+      "description": "Permanent admin payment QR code (compressed base64 data URI or image URL) and UPI ID.",
+      "type": "object",
+      "properties": {
+        "qrImage": { "type": "string", "maxLength": 950000 },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
     }
   },
   "firestore": {
@@ -453,6 +464,10 @@
     "/settings/app": {
       "schema": { "$ref": "#/entities/AppSettings" },
       "description": "Global app configuration, payment UPI/QR, limits, and rules."
+    },
+    "/settings/payment": {
+      "schema": { "$ref": "#/entities/PaymentSettings" },
+      "description": "Dedicated permanent payment QR image and UPI ID managed by admin and readable on Add Money."
     }
   }
 }

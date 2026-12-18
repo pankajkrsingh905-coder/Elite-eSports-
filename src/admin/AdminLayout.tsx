@@ -1,7 +1,17 @@
-import { ArrowLeft, LayoutDashboard, Settings, ShieldCheck, Swords, Users, Wallet } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  LayoutDashboard,
+  Settings,
+  ShieldCheck,
+  Swords,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { AdminProvider } from './AdminContext';
+import { AdminProvider, useAdminData } from './AdminContext';
 
 const ADMIN_TABS = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, exact: true },
@@ -10,6 +20,31 @@ const ADMIN_TABS = [
   { to: '/admin/finance', label: 'Finance', icon: Wallet, exact: false },
   { to: '/admin/settings', label: 'Settings & CMS', icon: Settings, exact: false },
 ];
+
+function AdminErrorBanner() {
+  const { adminError, clearAdminError } = useAdminData();
+  if (!adminError) return null;
+
+  return (
+    <div
+      role="alert"
+      className="mb-5 p-3.5 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start justify-between gap-3"
+    >
+      <div className="flex items-start gap-2.5 min-w-0">
+        <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+        <span className="break-words">{adminError}</span>
+      </div>
+      <button
+        type="button"
+        onClick={clearAdminError}
+        aria-label="Dismiss error"
+        className="text-red-300 hover:text-white shrink-0"
+      >
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
 
 export function AdminLayout() {
   const { isAdmin, authReady } = useAuth();
@@ -71,6 +106,7 @@ export function AdminLayout() {
         </header>
 
         <main className="max-w-7xl mx-auto p-4 sm:p-6">
+          <AdminErrorBanner />
           <Outlet />
         </main>
       </div>

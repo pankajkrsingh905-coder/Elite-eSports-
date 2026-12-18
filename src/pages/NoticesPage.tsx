@@ -1,11 +1,11 @@
-import { ArrowLeft, Megaphone } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Megaphone } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { EmptyState } from '../components/EmptyState';
 import { useAuth } from '../hooks/useAuth';
 import { formatDateTime } from '../utils/device';
 
 export function NoticesPage() {
-  const { notices } = useAuth();
+  const { notices, noticesError } = useAuth();
   const navigate = useNavigate();
 
   return (
@@ -25,6 +25,16 @@ export function NoticesPage() {
         <h1 className="text-3xl font-display font-extrabold text-white">Notices & Offers</h1>
         <p className="text-xs text-zinc-400">Official announcements and bonus coin offers</p>
       </div>
+
+      {noticesError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <span className="break-words">{noticesError}</span>
+        </div>
+      )}
 
       {notices.length === 0 ? (
         <EmptyState

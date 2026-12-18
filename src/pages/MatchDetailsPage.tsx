@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   Calendar,
   Check,
@@ -30,6 +31,7 @@ export function MatchDetailsPage() {
 
   const [match, setMatch] = useState<TournamentMatch | null>(null);
   const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [participants, setParticipants] = useState<MatchParticipant[]>([]);
   const [secret, setSecret] = useState<MatchSecret | null>(null);
   const [showJoinModal, setShowJoinModal] = useState(false);
@@ -38,13 +40,30 @@ export function MatchDetailsPage() {
   const uid = userProfile?.uid || '';
 
   useEffect(() => {
-    if (!matchId) return;
-    setLoading(true);
-    const unsubMatch = subscribeMatchById(matchId, (data) => {
-      setMatch(data);
+    if (!matchId) {
       setLoading(false);
-    });
-    const unsubParts = subscribeMatchParticipants(matchId, setParticipants);
+      return;
+    }
+    setLoading(true);
+    setPageError(null);
+    const unsubMatch = subscribeMatchById(
+      matchId,
+      (data) => {
+        setMatch(data);
+        setLoading(false);
+      },
+      (errMsg) => {
+        setPageError(`Failed to load match: ${errMsg}`);
+        setLoading(false);
+      }
+    );
+    const unsubParts = subscribeMatchParticipants(
+      matchId,
+      setParticipants,
+      (errMsg) => {
+        setPageError(`Failed to load joined players: ${errMsg}`);
+      }
+    );
     return () => {
       unsubMatch();
       unsubParts();
@@ -63,7 +82,13 @@ export function MatchDetailsPage() {
       setSecret(null);
       return;
     }
-    const unsubSecret = subscribeMatchSecret(matchId, setSecret);
+    const unsubSecret = subscribeMatchSecret(
+      matchId,
+      setSecret,
+      (errMsg) => {
+        setPageError(`Failed to load room credentials: ${errMsg}`);
+      }
+    );
     return unsubSecret;
   }, [matchId, isJoined, isAdmin]);
 
@@ -101,11 +126,21 @@ export function MatchDetailsPage() {
           <ArrowLeft className="w-4 h-4" />
           Back
         </button>
-        <EmptyState
-          icon={<Trophy className="w-5 h-5" />}
-          title="Match not found"
-          description="This match may have been removed by the admin."
-        />
+        {pageError ? (
+          <div
+            role="alert"
+            className="p-4 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2.5"
+          >
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <span className="break-words">{pageError}</span>
+          </div>
+        ) : (
+          <EmptyState
+            icon={<Trophy className="w-5 h-5" />}
+            title="Match not found"
+            description="This match may have been removed by the admin."
+          />
+        )}
       </div>
     );
   }
@@ -130,6 +165,16 @@ export function MatchDetailsPage() {
           {match.status}
         </span>
       </div>
+
+      {pageError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <span className="break-words">{pageError}</span>
+        </div>
+      )}
 
       {/* Match Header Summary */}
       <section className="bg-[#111318] border border-zinc-800 rounded-3xl p-5 space-y-4">

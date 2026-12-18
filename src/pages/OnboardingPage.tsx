@@ -51,7 +51,14 @@ export function OnboardingPage() {
           </div>
           <button
             type="button"
-            onClick={() => logoutUser()}
+            onClick={async () => {
+              try {
+                await logoutUser();
+              } catch (err) {
+                console.log('Logout failed:', err);
+                setError(extractFriendlyError(err));
+              }
+            }}
             title="Sign out"
             className="min-w-[40px] min-h-[40px] rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center"
           >

@@ -1,6 +1,9 @@
 import {
   collection,
+  deleteDoc,
   doc,
+  getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -9,14 +12,13 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
-  updateDoc,
-  deleteDoc,
   Timestamp,
+  updateDoc,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { DEFAULT_APP_SETTINGS } from '../config/constants';
-import { db, storage } from '../firebase.js';
+import { db } from '../firebase.js';
 import type {
   AddMoneyRequest,
   AppSettings,
@@ -25,6 +27,7 @@ import type {
   MatchParticipant,
   MatchStatus,
   Notice,
+  PaymentSettings,
   PrizeTier,
   ProfileChangeRequest,
   ReelSubmission,
@@ -34,71 +37,121 @@ import type {
   WithdrawRequest,
 } from '../types';
 import { generateId, getCurrentWeekKey } from '../utils/device';
-import { handleFirestoreError, OperationType } from '../utils/firestoreError';
+import {
+  handleFirestoreError,
+  logAndFormatFirestoreError,
+  OperationType,
+} from '../utils/firestoreError';
 
 // ---------------------------------------------------------------------------
 // Admin Real-Time Subscriptions
 // ---------------------------------------------------------------------------
-export function subscribeAllUsers(onData: (users: UserProfile[]) => void): Unsubscribe {
+export function subscribeAllUsers(
+  onData: (users: UserProfile[]) => void,
+  onError?: (formattedError: string) => void
+): Unsubscribe {
   const path = 'users';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as UserProfile)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as UserProfile), uid: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
-export function subscribeAllAddMoneyRequests(onData: (items: AddMoneyRequest[]) => void): Unsubscribe {
+export function subscribeAllAddMoneyRequests(
+  onData: (items: AddMoneyRequest[]) => void,
+  onError?: (formattedError: string) => void
+): Unsubscribe {
   const path = 'addMoneyRequests';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(150));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as AddMoneyRequest)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(150));
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as AddMoneyRequest), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
-export function subscribeAllWithdrawRequests(onData: (items: WithdrawRequest[]) => void): Unsubscribe {
+export function subscribeAllWithdrawRequests(
+  onData: (items: WithdrawRequest[]) => void,
+  onError?: (formattedError: string) => void
+): Unsubscribe {
   const path = 'withdrawRequests';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(150));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as WithdrawRequest)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(150));
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as WithdrawRequest), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
-export function subscribeAllTransactions(onData: (items: WalletTransaction[]) => void): Unsubscribe {
+export function subscribeAllTransactions(
+  onData: (items: WalletTransaction[]) => void,
+  onError?: (formattedError: string) => void
+): Unsubscribe {
   const path = 'transactions';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(300));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as WalletTransaction)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(300));
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as WalletTransaction), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
-export function subscribeAllReelSubmissions(onData: (items: ReelSubmission[]) => void): Unsubscribe {
+export function subscribeAllReelSubmissions(
+  onData: (items: ReelSubmission[]) => void,
+  onError?: (formattedError: string) => void
+): Unsubscribe {
   const path = 'reelSubmissions';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(100));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as ReelSubmission)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(100));
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as ReelSubmission), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
 export function subscribeAllProfileChangeRequests(
-  onData: (items: ProfileChangeRequest[]) => void
+  onData: (items: ProfileChangeRequest[]) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = 'profileChangeRequests';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(100));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as ProfileChangeRequest)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(100));
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as ProfileChangeRequest), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -120,6 +173,9 @@ export async function createOrUpdateMatch(params: {
   roomId?: string;
   roomPassword?: string;
 }): Promise<string> {
+  if (!(params.startTime instanceof Date) || Number.isNaN(params.startTime.getTime())) {
+    throw new Error('Please choose a valid match start date and time.');
+  }
   const id = params.matchId || generateId('match');
   const matchRef = doc(db, 'matches', id);
   const secretRef = doc(db, 'matches', id, 'secrets', 'room');
@@ -211,39 +267,117 @@ export async function updateMatchStatus(matchId: string, status: MatchStatus): P
   }
 }
 
-export async function cancelMatchAndRefund(matchId: string): Promise<number> {
-  const partsSnap = await getDocs(collection(db, 'matches', matchId, 'participants'));
-  const partUids = partsSnap.docs.map((d) => d.id);
+function shortHash(input: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
 
-  try {
-    const refundedCount = await runTransaction(db, async (tx) => {
+/**
+ * Deterministic Firestore document ID for a match refund transaction.
+ * Guarantees the same (matchId, uid) pair can never receive two refund transactions.
+ */
+function buildRefundTxId(matchId: string, uid: string): string {
+  const cleanMatch = matchId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  const cleanUid = uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  const raw = `refund_${cleanMatch}_${cleanUid}`;
+  if (raw.length <= 120 && cleanMatch === matchId && cleanUid === uid) {
+    return raw;
+  }
+  return `refund_${cleanMatch.slice(0, 36)}_${cleanUid.slice(0, 36)}_${shortHash(`${matchId}:${uid}`)}`;
+}
+
+async function listMatchParticipantUids(matchId: string): Promise<string[]> {
+  // Include where('matchId', '==', matchId) so strict Firestore list rules allow the query
+  const q = query(
+    collection(db, 'matches', matchId, 'participants'),
+    where('matchId', '==', matchId)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => d.id);
+}
+
+async function refundParticipantBatch(params: {
+  matchId: string;
+  partUids: string[];
+  reason: 'cancelled' | 'deleted';
+  alsoSetCancelled?: boolean;
+}): Promise<number> {
+  const { matchId, partUids, reason, alsoSetCancelled = false } = params;
+  const CHUNK_SIZE = 75; // 4 writes per participant = 300 writes + 1 match update (well under 500 limit)
+  let totalRefunded = 0;
+
+  if (partUids.length === 0) {
+    if (alsoSetCancelled) {
+      await updateDoc(doc(db, 'matches', matchId), {
+        status: 'cancelled',
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return 0;
+  }
+
+  for (let start = 0; start < partUids.length; start += CHUNK_SIZE) {
+    const chunk = partUids.slice(start, start + CHUNK_SIZE);
+    const isLastChunk = start + CHUNK_SIZE >= partUids.length;
+
+    const batchRefunded = await runTransaction(db, async (tx) => {
       const matchRef = doc(db, 'matches', matchId);
       const matchSnap = await tx.get(matchRef);
-      if (!matchSnap.exists()) throw new Error('Match not found.');
+      if (!matchSnap.exists()) {
+        throw new Error('Match document not found in Firestore.');
+      }
       const match = matchSnap.data() as TournamentMatch;
 
-      const partRefs = partUids.map((uid) => doc(db, 'matches', matchId, 'participants', uid));
-      const userRefs = partUids.map((uid) => doc(db, 'users', uid));
+      const partRefs = chunk.map((uid) => doc(db, 'matches', matchId, 'participants', uid));
+      const userRefs = chunk.map((uid) => doc(db, 'users', uid));
+      const refundTxRefs = chunk.map((uid) => doc(db, 'transactions', buildRefundTxId(matchId, uid)));
 
-      const partSnaps = await Promise.all(partRefs.map((r) => tx.get(r)));
-      const userSnaps = await Promise.all(userRefs.map((r) => tx.get(r)));
+      const [partSnaps, userSnaps, refundTxSnaps] = await Promise.all([
+        Promise.all(partRefs.map((r) => tx.get(r))),
+        Promise.all(userRefs.map((r) => tx.get(r))),
+        Promise.all(refundTxRefs.map((r) => tx.get(r))),
+      ]);
 
       const now = serverTimestamp();
       let count = 0;
 
-      for (let i = 0; i < partUids.length; i++) {
+      for (let i = 0; i < chunk.length; i++) {
+        const uid = chunk[i];
         const pSnap = partSnaps[i];
         const uSnap = userSnaps[i];
+        const existingRefundTx = refundTxSnaps[i];
         if (!pSnap.exists() || !uSnap.exists()) continue;
 
         const p = pSnap.data() as MatchParticipant;
         const u = uSnap.data() as UserProfile;
-        if (p.refunded || p.entryFee <= 0) continue;
 
-        const depRefund = p.depositDeducted || 0;
-        const winRefund = p.winningDeducted || 0;
-        const newDep = u.depositBalance + depRefund;
-        const newWin = u.winningBalance + winRefund;
+        // Idempotency guard: skip if already refunded OR deterministic refund tx already exists
+        if (p.refunded === true || existingRefundTx.exists()) {
+          if (p.refunded !== true) {
+            tx.update(partRefs[i], { refunded: true });
+          }
+          continue;
+        }
+
+        const fee = Number(p.entryFee ?? match.entryFee ?? 0);
+        if (!Number.isFinite(fee) || fee <= 0) {
+          tx.update(partRefs[i], { refunded: true });
+          continue;
+        }
+
+        const rawDep = Number(p.depositDeducted || 0);
+        const rawWin = Number(p.winningDeducted || 0);
+        const depRefund = rawDep + rawWin > 0 ? rawDep : fee;
+        const winRefund = rawDep + rawWin > 0 ? rawWin : 0;
+
+        const curDep = Number(u.depositBalance || 0);
+        const curWin = Number(u.winningBalance || 0);
+        const newDep = curDep + depRefund;
+        const newWin = curWin + winRefund;
         const walletUsed =
           depRefund > 0 && winRefund > 0 ? 'both' : winRefund > 0 ? 'winning' : 'deposit';
 
@@ -257,18 +391,18 @@ export async function cancelMatchAndRefund(matchId: string): Promise<number> {
           refunded: true,
         });
 
-        const txId = generateId('tx');
-        tx.set(doc(db, 'transactions', txId), {
+        const txId = buildRefundTxId(matchId, uid);
+        tx.set(refundTxRefs[i], {
           id: txId,
-          uid: u.uid,
-          gameName: u.gameName || u.name,
+          uid,
+          gameName: (u.gameName || u.name || '').slice(0, 40),
           type: 'refund',
-          amount: p.entryFee,
+          amount: depRefund + winRefund,
           wallet: walletUsed,
           balanceAfter: newDep + newWin,
           depositBalanceAfter: newDep,
           winningBalanceAfter: newWin,
-          note: `Auto-refund for cancelled match: ${match.title}`,
+          note: `Refund for ${reason} match: ${match.title || matchId}`.slice(0, 300),
           referenceId: matchId,
           createdAt: now,
         });
@@ -276,9 +410,12 @@ export async function cancelMatchAndRefund(matchId: string): Promise<number> {
         const notifId = generateId('notif');
         tx.set(doc(db, 'notifications', notifId), {
           id: notifId,
-          uid: u.uid,
+          uid,
           title: 'Match Cancelled & Refunded',
-          body: `${match.title} was cancelled. ₹${p.entryFee} has been refunded to your wallet.`,
+          body: `${match.title || 'Match'} was ${reason}. ₹${depRefund + winRefund} has been refunded to your wallet.`.slice(
+            0,
+            600
+          ),
           category: 'match',
           read: false,
           createdAt: now,
@@ -287,102 +424,158 @@ export async function cancelMatchAndRefund(matchId: string): Promise<number> {
         count++;
       }
 
-      tx.update(matchRef, {
-        status: 'cancelled',
-        updatedAt: now,
-      });
+      // Mark cancelled atomically with the final refund batch so Cloud Functions see refunded: true
+      if (alsoSetCancelled && isLastChunk && match.status !== 'cancelled') {
+        tx.update(matchRef, {
+          status: 'cancelled',
+          updatedAt: now,
+        });
+      }
 
       return count;
     });
 
-    return refundedCount;
+    totalRefunded += batchRefunded;
+  }
+
+  return totalRefunded;
+}
+
+export async function cancelMatchAndRefund(
+  matchId: string
+): Promise<{ refundedCount: number; alreadyCancelled: boolean }> {
+  const cleanId = (matchId || '').trim();
+  if (!cleanId) {
+    throw new Error('Invalid match ID.');
+  }
+
+  try {
+    const matchRef = doc(db, 'matches', cleanId);
+    const matchSnap = await getDoc(matchRef);
+    if (!matchSnap.exists()) {
+      throw new Error(`Match (${cleanId}) was not found in Firestore.`);
+    }
+    const match = matchSnap.data() as TournamentMatch;
+    const alreadyCancelled = match.status === 'cancelled';
+
+    if (match.status === 'completed') {
+      throw new Error('Completed matches cannot be cancelled.');
+    }
+
+    let partUids: string[] = [];
+    const expectedPlayers = Math.max(
+      Number(match.slotsFilled || 0),
+      Array.isArray(match.joinedUids) ? match.joinedUids.length : 0
+    );
+    try {
+      partUids = await listMatchParticipantUids(cleanId);
+    } catch (subErr) {
+      if (expectedPlayers > 0) {
+        throw subErr;
+      }
+      console.log('Could not read empty participants subcollection during cancel:', subErr);
+      partUids = [];
+    }
+
+    if (alreadyCancelled && partUids.length === 0) {
+      return { refundedCount: 0, alreadyCancelled: true };
+    }
+
+    const refundedCount = await refundParticipantBatch({
+      matchId: cleanId,
+      partUids,
+      reason: 'cancelled',
+      alsoSetCancelled: true,
+    });
+
+    return { refundedCount, alreadyCancelled };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `matches/${matchId}`);
+    const hasFirebaseCode = Boolean(error && typeof error === 'object' && 'code' in error);
+    if (error instanceof Error && !hasFirebaseCode && !error.message.includes('FirebaseError')) {
+      console.log('Cancel match aborted:', error.message);
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `matches/${cleanId}`);
   }
 }
 
-export async function deleteMatchWithAutoRefund(matchId: string): Promise<void> {
-  const [partsSnap, slotsSnap] = await Promise.all([
-    getDocs(collection(db, 'matches', matchId, 'participants')),
-    getDocs(collection(db, 'matches', matchId, 'slots')),
-  ]);
-  const partUids = partsSnap.docs.map((d) => d.id);
-  const slotIds = slotsSnap.docs.map((d) => d.id);
+export async function deleteMatchWithAutoRefund(
+  matchId: string
+): Promise<{ refundedCount: number }> {
+  const cleanId = (matchId || '').trim();
+  if (!cleanId) {
+    throw new Error('Invalid match ID.');
+  }
 
   try {
-    await runTransaction(db, async (tx) => {
-      const matchRef = doc(db, 'matches', matchId);
-      const secretRef = doc(db, 'matches', matchId, 'secrets', 'room');
-      const [matchSnap, secretSnap] = await Promise.all([tx.get(matchRef), tx.get(secretRef)]);
-      if (!matchSnap.exists()) return;
+    const matchRef = doc(db, 'matches', cleanId);
+    const matchSnap = await getDoc(matchRef);
+    let refundedCount = 0;
+
+    if (matchSnap.exists()) {
       const match = matchSnap.data() as TournamentMatch;
+      const expectedPlayers = Math.max(
+        Number(match.slotsFilled || 0),
+        Array.isArray(match.joinedUids) ? match.joinedUids.length : 0
+      );
 
-      const partRefs = partUids.map((uid) => doc(db, 'matches', matchId, 'participants', uid));
-      const userRefs = partUids.map((uid) => doc(db, 'users', uid));
-      const partSnaps = await Promise.all(partRefs.map((r) => tx.get(r)));
-      const userSnaps = await Promise.all(userRefs.map((r) => tx.get(r)));
-
-      const now = serverTimestamp();
-
-      // Refund players if match has not started (upcoming)
-      if (match.status === 'upcoming') {
-        for (let i = 0; i < partUids.length; i++) {
-          const pSnap = partSnaps[i];
-          const uSnap = userSnaps[i];
-          if (!pSnap.exists() || !uSnap.exists()) continue;
-          const p = pSnap.data() as MatchParticipant;
-          const u = uSnap.data() as UserProfile;
-          if (!p.refunded && p.entryFee > 0) {
-            const depRefund = p.depositDeducted || 0;
-            const winRefund = p.winningDeducted || 0;
-            const newDep = u.depositBalance + depRefund;
-            const newWin = u.winningBalance + winRefund;
-            const walletUsed =
-              depRefund > 0 && winRefund > 0 ? 'both' : winRefund > 0 ? 'winning' : 'deposit';
-
-            tx.update(userRefs[i], {
-              depositBalance: newDep,
-              winningBalance: newWin,
-              updatedAt: now,
-            });
-
-            const txId = generateId('tx');
-            tx.set(doc(db, 'transactions', txId), {
-              id: txId,
-              uid: u.uid,
-              gameName: u.gameName || u.name,
-              type: 'refund',
-              amount: p.entryFee,
-              wallet: walletUsed,
-              balanceAfter: newDep + newWin,
-              depositBalanceAfter: newDep,
-              winningBalanceAfter: newWin,
-              note: `Auto-refund for deleted match: ${match.title}`,
-              referenceId: matchId,
-              createdAt: now,
-            });
-
-            const notifId = generateId('notif');
-            tx.set(doc(db, 'notifications', notifId), {
-              id: notifId,
-              uid: u.uid,
-              title: 'Match Cancelled & Refunded',
-              body: `${match.title} was removed. ₹${p.entryFee} has been refunded to your wallet.`,
-              category: 'match',
-              read: false,
-              createdAt: now,
-            });
-          }
+      let partUids: string[] = [];
+      try {
+        partUids = await listMatchParticipantUids(cleanId);
+      } catch (subErr) {
+        if (match.status === 'upcoming' && expectedPlayers > 0) {
+          throw subErr;
         }
+        console.log('Skipping participants read during match delete:', subErr);
       }
 
-      for (const r of partRefs) tx.delete(r);
-      for (const sId of slotIds) tx.delete(doc(db, 'matches', matchId, 'slots', sId));
-      if (secretSnap.exists()) tx.delete(secretRef);
-      tx.delete(matchRef);
-    });
+      // Refund any un-refunded players if the match has not started yet
+      if (match.status === 'upcoming' && partUids.length > 0) {
+        refundedCount = await refundParticipantBatch({
+          matchId: cleanId,
+          partUids,
+          reason: 'deleted',
+          alsoSetCancelled: false,
+        });
+      }
+
+      // Best-effort cleanup of subcollection documents before deleting the match doc
+      try {
+        for (const uid of partUids) {
+          await deleteDoc(doc(db, 'matches', cleanId, 'participants', uid));
+        }
+      } catch (cleanupErr) {
+        console.log('Participant subcollection cleanup skipped:', cleanupErr);
+      }
+
+      try {
+        const slotsSnap = await getDocs(
+          query(collection(db, 'matches', cleanId, 'slots'), where('slotNumber', '>=', 1))
+        );
+        for (const slotDoc of slotsSnap.docs) {
+          await deleteDoc(doc(db, 'matches', cleanId, 'slots', slotDoc.id));
+        }
+      } catch (cleanupErr) {
+        console.log('Slots subcollection cleanup skipped:', cleanupErr);
+      }
+
+      try {
+        await deleteDoc(doc(db, 'matches', cleanId, 'secrets', 'room'));
+      } catch (cleanupErr) {
+        console.log('Room secret cleanup skipped:', cleanupErr);
+      }
+    }
+
+    // Delete the actual match document using its exact Firestore document ID
+    await deleteDoc(matchRef);
+    return { refundedCount };
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `matches/${matchId}`);
+    const hasFirebaseCode = Boolean(error && typeof error === 'object' && 'code' in error);
+    if (error instanceof Error && !hasFirebaseCode && !error.message.includes('FirebaseError')) {
+      console.log('Delete match aborted:', error.message);
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.DELETE, `matches/${cleanId}`);
   }
 }
 
@@ -962,35 +1155,306 @@ export async function processWithdrawRequest(params: {
 // ---------------------------------------------------------------------------
 // Settings, QR Upload, Notices, and Reel Submissions
 // ---------------------------------------------------------------------------
-export async function uploadPaymentQrImage(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('QR code must be an image file.');
+const MAX_QR_DIMENSION_PX = 400;
+const MAX_QR_DATA_URL_LENGTH = 900_000; // Strictly under 900,000 chars (Firestore rule allows up to 950,000)
+const IMAGE_EXTENSION_RE = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
+const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpe?g|webp|gif|bmp|avif);base64,/i;
+
+/**
+ * Normalizes a saved QR image value into a safe base64 data URL for an <img> tag.
+ * Rejects remote/Firebase Storage URLs because Firebase Storage is not enabled.
+ */
+export function normalizeQrImageSrc(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (SAFE_DATA_IMAGE_RE.test(trimmed)) {
+    return trimmed;
   }
-  if (file.size > 5 * 1024 * 1024) {
-    throw new Error('QR code image must be under 5 MB.');
+  // Support raw base64 strings pasted directly in Firestore without a data URL header
+  const compact = trimmed.replace(/\s+/g, '');
+  if (compact.length >= 64 && /^[A-Za-z0-9+/=]+$/.test(compact)) {
+    return `data:image/jpeg;base64,${compact}`;
   }
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const storageRef = ref(storage, `qr_codes/payment_qr_${Date.now()}_${safeName}`);
-  await uploadBytes(storageRef, file);
-  return getDownloadURL(storageRef);
+  return '';
+}
+
+export function describeQrImageSource(src: string): string {
+  const trimmed = src.trim();
+  if (trimmed.startsWith('data:image/')) {
+    const mimeMatch = trimmed.match(/^data:(image\/[a-z0-9.+-]+);base64,/i);
+    const mime = mimeMatch ? mimeMatch[1] : 'image';
+    const kb = Math.max(1, Math.round(trimmed.length / 1024));
+    return `data URL (${mime}, ${kb} KB)`;
+  }
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+    return 'external URL (must be a base64 data URL)';
+  }
+  return trimmed ? `unrecognized format (${trimmed.slice(0, 32)})` : 'empty value';
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Failed to read selected QR image file.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Failed to read selected QR image file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () =>
+      reject(
+        new Error(
+          'Could not decode the selected QR image. Please choose a PNG, JPG, or WebP image file.'
+        )
+      );
+    img.src = src;
+  });
+}
+
+function renderCompressedJpeg(
+  img: HTMLImageElement,
+  maxDimension: number,
+  quality: number
+): string {
+  const naturalW = img.naturalWidth || img.width;
+  const naturalH = img.naturalHeight || img.height;
+  if (naturalW <= 0 || naturalH <= 0) {
+    throw new Error('Selected QR image has invalid dimensions (0x0).');
+  }
+
+  const maxSide = Math.max(naturalW, naturalH);
+  const scale = maxSide > maxDimension ? maxDimension / maxSide : 1;
+  const targetWidth = Math.max(1, Math.min(maxDimension, Math.round(naturalW * scale)));
+  const targetHeight = Math.max(1, Math.min(maxDimension, Math.round(naturalH * scale)));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Browser canvas compression is unavailable.');
+  }
+
+  // Paint white background so transparent PNG QR codes stay scannable as JPEG
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, targetWidth, targetHeight);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+  const output = canvas.toDataURL('image/jpeg', quality);
+  if (!SAFE_DATA_IMAGE_RE.test(output) || output.length < 64) {
+    throw new Error('Browser failed to encode the QR image as JPEG. Please try another image.');
+  }
+  return output;
+}
+
+async function decodeImageFile(file: File): Promise<{ img: HTMLImageElement; cleanup: () => void }> {
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await loadImageElement(objectUrl);
+      if (typeof img.decode === 'function') {
+        await img.decode().catch(() => {});
+      }
+      return { img, cleanup: () => URL.revokeObjectURL(objectUrl) };
+    } catch {
+      URL.revokeObjectURL(objectUrl);
+      // Fall back to FileReader if the WebView cannot decode blob URLs directly
+    }
+  }
+  const dataUrl = await readFileAsDataUrl(file);
+  const img = await loadImageElement(dataUrl);
+  return { img, cleanup: () => {} };
+}
+
+export async function compressPaymentQrImage(file: File): Promise<string> {
+  const { img, cleanup } = await decodeImageFile(file);
+  try {
+    const maxDimensions = [MAX_QR_DIMENSION_PX, 340, 280, 240, 200];
+    const qualities = [0.82, 0.72, 0.62, 0.52, 0.42, 0.32];
+
+    for (const maxDimension of maxDimensions) {
+      for (const quality of qualities) {
+        const candidate = renderCompressedJpeg(img, maxDimension, quality);
+        const byteSize = new Blob([candidate]).size;
+        if (candidate.length < MAX_QR_DATA_URL_LENGTH && byteSize < MAX_QR_DATA_URL_LENGTH) {
+          return candidate;
+        }
+      }
+    }
+  } finally {
+    cleanup();
+  }
+
+  throw new Error(
+    `Unable to compress the QR image under ${MAX_QR_DATA_URL_LENGTH.toLocaleString()} characters. Please crop tightly around the QR code and try again.`
+  );
+}
+
+/**
+ * Resizes the selected QR image in the browser so its longest side is at most 400 px,
+ * compresses it, and returns a base64 data URL strictly under 900,000 characters
+ * for storage inside Firestore settings/payment.
+ */
+export async function uploadPaymentQrImage(
+  file: File
+): Promise<{ qrImage: string; sizeBytes: number; charLength: number }> {
+  const mime = (file.type || '').toLowerCase();
+  const isAllowedMime =
+    mime === '' ||
+    mime.startsWith('image/') ||
+    (mime === 'application/octet-stream' && IMAGE_EXTENSION_RE.test(file.name || ''));
+  if (!isAllowedMime) {
+    throw new Error(`QR code must be an image file (received "${file.type}").`);
+  }
+  if (file.size === 0) {
+    throw new Error('Selected QR image file is empty.');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Selected image must be under 15 MB.');
+  }
+
+  const base64 = await compressPaymentQrImage(file);
+  return { qrImage: base64, sizeBytes: new Blob([base64]).size, charLength: base64.length };
+}
+
+function parsePaymentSettingsDoc(raw: Partial<PaymentSettings>): PaymentSettings {
+  return {
+    qrImage: typeof raw.qrImage === 'string' ? raw.qrImage.trim() : '',
+    upiId: typeof raw.upiId === 'string' ? raw.upiId.trim() : '',
+    updatedAt: raw.updatedAt ?? null,
+  };
+}
+
+export async function fetchPaymentSettings(options?: { fromServer?: boolean }): Promise<{
+  exists: boolean;
+  data: PaymentSettings;
+}> {
+  const path = 'settings/payment';
+  try {
+    const docRef = doc(db, 'settings', 'payment');
+    const snap = options?.fromServer ? await getDocFromServer(docRef) : await getDoc(docRef);
+    if (!snap.exists()) {
+      return { exists: false, data: { qrImage: '', upiId: '', updatedAt: null } };
+    }
+    return {
+      exists: true,
+      data: parsePaymentSettingsDoc(snap.data() as Partial<PaymentSettings>),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export function subscribePaymentSettings(
+  onData: (result: { exists: boolean; data: PaymentSettings }) => void,
+  onError?: (formattedError: string) => void
+): Unsubscribe {
+  const path = 'settings/payment';
+  try {
+    return onSnapshot(
+      doc(db, 'settings', 'payment'),
+      (snap) => {
+        if (!snap.exists()) {
+          onData({ exists: false, data: { qrImage: '', upiId: '', updatedAt: null } });
+          return;
+        }
+        onData({
+          exists: true,
+          data: parsePaymentSettingsDoc(snap.data() as Partial<PaymentSettings>),
+        });
+      },
+      (error) => {
+        const msg = logAndFormatFirestoreError(error, OperationType.GET, path);
+        onError?.(msg);
+      }
+    );
+  } catch (error) {
+    const msg = logAndFormatFirestoreError(error, OperationType.GET, path);
+    onError?.(msg);
+    return () => {};
+  }
+}
+
+/**
+ * Saves payment settings into Firestore document settings/payment using ONLY the
+ * allowed fields: qrImage (base64 data URL string), upiId (string), and updatedAt
+ * (server timestamp). Uses setDoc(..., { merge: true }) so updating one field
+ * never overwrites the other with an empty string.
+ */
+export async function savePaymentSettings(params: {
+  upiId?: string;
+  qrImage?: string;
+}): Promise<void> {
+  const path = 'settings/payment';
+  try {
+    const payload: {
+      updatedAt: ReturnType<typeof serverTimestamp>;
+      upiId?: string;
+      qrImage?: string;
+    } = {
+      updatedAt: serverTimestamp(),
+    };
+    if (params.upiId !== undefined) {
+      const trimmedUpi = params.upiId.trim();
+      if (trimmedUpi.length > 120) {
+        throw new Error('UPI ID must be 120 characters or fewer.');
+      }
+      payload.upiId = trimmedUpi;
+    }
+    if (params.qrImage !== undefined && params.qrImage.trim().length > 0) {
+      const trimmedQr = params.qrImage.trim();
+      if (!SAFE_DATA_IMAGE_RE.test(trimmedQr)) {
+        throw new Error('QR image must be a base64 data URL image.');
+      }
+      if (
+        trimmedQr.length >= MAX_QR_DATA_URL_LENGTH ||
+        new Blob([trimmedQr]).size >= MAX_QR_DATA_URL_LENGTH
+      ) {
+        throw new Error(
+          `QR image is too large (${trimmedQr.length.toLocaleString()} characters; must be under ${MAX_QR_DATA_URL_LENGTH.toLocaleString()}). Please upload a smaller image.`
+        );
+      }
+      payload.qrImage = trimmedQr;
+    }
+    await setDoc(doc(db, 'settings', 'payment'), payload, { merge: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
 }
 
 export async function saveAppSettings(settings: AppSettings): Promise<void> {
   try {
-    await setDoc(doc(db, 'settings', 'app'), {
-      upiId: settings.upiId.trim(),
-      qrCodeUrl: settings.qrCodeUrl.trim(),
+    const payload: Record<string, unknown> = {
+      upiId: (settings.upiId || '').trim(),
+      qrCodeUrl: (settings.qrCodeUrl || '').trim(),
       minAddMoney: Number(settings.minAddMoney),
       maxAddMoney: Number(settings.maxAddMoney),
       minWithdraw: Number(settings.minWithdraw),
       maxWithdraw: Number(settings.maxWithdraw),
       referralBonus: Number(settings.referralBonus),
-      helplineNumber: settings.helplineNumber.trim(),
-      youtubeUrl: settings.youtubeUrl.trim(),
+      helplineNumber: (settings.helplineNumber || '').trim(),
+      youtubeUrl: (settings.youtubeUrl || '').trim(),
       pushMinutesBeforeMatch: Math.max(1, Math.round(Number(settings.pushMinutesBeforeMatch))),
-      rulesText: settings.rulesText,
+      rulesText: settings.rulesText || '',
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (settings.qrImage && settings.qrImage.trim().length > 0) {
+      payload.qrImage = settings.qrImage.trim();
+    }
+    await setDoc(doc(db, 'settings', 'app'), payload, { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'settings/app');
   }

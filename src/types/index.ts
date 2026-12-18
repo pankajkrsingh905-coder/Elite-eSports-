@@ -218,6 +218,7 @@ export interface Notice {
 
 export interface AppSettings {
   upiId: string;
+  qrImage?: string;
   qrCodeUrl: string;
   minAddMoney: number;
   maxAddMoney: number;
@@ -229,4 +230,10 @@ export interface AppSettings {
   pushMinutesBeforeMatch: number;
   rulesText: string;
   updatedAt?: Timestamp;
+}
+
+export interface PaymentSettings {
+  qrImage: string;
+  upiId: string;
+  updatedAt?: Timestamp | null;
 }

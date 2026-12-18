@@ -1,12 +1,14 @@
 import {
   collection,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
   runTransaction,
   serverTimestamp,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
@@ -19,94 +21,183 @@ import type {
   UserProfile,
 } from '../types';
 import { generateId, getCurrentWeekKey } from '../utils/device';
-import { handleFirestoreError, OperationType } from '../utils/firestoreError';
+import {
+  handleFirestoreError,
+  logAndFormatFirestoreError,
+  OperationType,
+} from '../utils/firestoreError';
+
+function getTimestampMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof (ts as { toMillis?: () => number }).toMillis === 'function') {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  if (typeof (ts as { seconds?: number }).seconds === 'number') {
+    return (ts as { seconds: number }).seconds * 1000;
+  }
+  if (ts instanceof Date) return ts.getTime();
+  return 0;
+}
+
+function mapAndSortMatches(
+  docs: Array<{ id: string; data: () => unknown; metadata?: { hasPendingWrites?: boolean } }>
+): TournamentMatch[] {
+  const list = docs.map((d) => {
+    const data = d.data() as TournamentMatch;
+    const hasPending = Boolean(d.metadata?.hasPendingWrites);
+    const createdMs = getTimestampMillis(data.createdAt);
+    const startMs = getTimestampMillis(data.startTime);
+    const sortMs = createdMs > 0 ? createdMs : hasPending ? Date.now() : startMs;
+    // Always use the real Firestore document ID so updates/deletes target the right doc
+    return { match: { ...data, id: d.id }, sortMs };
+  });
+  list.sort((a, b) => b.sortMs - a.sortMs);
+  return list.map((item) => item.match);
+}
+
+export async function fetchMatchesOnce(): Promise<TournamentMatch[]> {
+  const path = 'matches';
+  try {
+    const snap = await getDocs(collection(db, path));
+    return mapAndSortMatches(snap.docs);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
 
 export function subscribeMatches(
   onData: (matches: TournamentMatch[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = 'matches';
-  const q = query(collection(db, path), orderBy('startTime', 'desc'), limit(100));
-  return onSnapshot(
-    q,
-    (snap) => {
-      onData(snap.docs.map((d) => d.data() as TournamentMatch));
-    },
-    (error) => {
-      if (onError) onError(error);
-      handleFirestoreError(error, OperationType.LIST, path);
-    }
-  );
+  try {
+    const matchesCol = collection(db, path);
+    return onSnapshot(
+      matchesCol,
+      (snap) => {
+        onData(mapAndSortMatches(snap.docs));
+      },
+      (error) => {
+        const msg = logAndFormatFirestoreError(error, OperationType.LIST, path);
+        onError?.(msg);
+      }
+    );
+  } catch (error) {
+    const msg = logAndFormatFirestoreError(error, OperationType.LIST, path);
+    onError?.(msg);
+    return () => {};
+  }
 }
 
 export function subscribeMatchById(
   matchId: string,
-  onData: (match: TournamentMatch | null) => void
+  onData: (match: TournamentMatch | null) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = `matches/${matchId}`;
-  return onSnapshot(
-    doc(db, 'matches', matchId),
-    (snap) => {
-      onData(snap.exists() ? (snap.data() as TournamentMatch) : null);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.GET, path);
-    }
-  );
+  try {
+    return onSnapshot(
+      doc(db, 'matches', matchId),
+      (snap) => {
+        onData(snap.exists() ? { ...(snap.data() as TournamentMatch), id: snap.id } : null);
+      },
+      (error) => {
+        const msg = logAndFormatFirestoreError(error, OperationType.GET, path);
+        onError?.(msg);
+      }
+    );
+  } catch (error) {
+    const msg = logAndFormatFirestoreError(error, OperationType.GET, path);
+    onError?.(msg);
+    return () => {};
+  }
 }
 
 export function subscribeMatchParticipants(
   matchId: string,
-  onData: (participants: MatchParticipant[]) => void
+  onData: (participants: MatchParticipant[]) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = `matches/${matchId}/participants`;
-  const q = query(collection(db, path), orderBy('slotNumber', 'asc'), limit(200));
-  return onSnapshot(
-    q,
-    (snap) => {
-      onData(snap.docs.map((d) => d.data() as MatchParticipant));
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
-    }
-  );
+  try {
+    // Filter by matchId so Firestore list rules enforcing resource.data.matchId == matchId pass without a composite index
+    const q = query(collection(db, path), where('matchId', '==', matchId), limit(200));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as MatchParticipant)
+          .sort((a, b) => Number(a.slotNumber || 0) - Number(b.slotNumber || 0));
+        onData(list);
+      },
+      (error) => {
+        const msg = logAndFormatFirestoreError(error, OperationType.LIST, path);
+        onError?.(msg);
+      }
+    );
+  } catch (error) {
+    const msg = logAndFormatFirestoreError(error, OperationType.LIST, path);
+    onError?.(msg);
+    return () => {};
+  }
 }
 
 export function subscribeMatchSlots(
   matchId: string,
-  onData: (slots: MatchSlot[]) => void
+  onData: (slots: MatchSlot[]) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = `matches/${matchId}/slots`;
-  const q = query(collection(db, path), orderBy('slotNumber', 'asc'), limit(200));
-  return onSnapshot(
-    q,
-    (snap) => {
-      onData(snap.docs.map((d) => d.data() as MatchSlot));
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
-    }
-  );
+  try {
+    const q = query(
+      collection(db, path),
+      where('slotNumber', '>=', 1),
+      orderBy('slotNumber', 'asc'),
+      limit(200)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        onData(snap.docs.map((d) => d.data() as MatchSlot));
+      },
+      (error) => {
+        const msg = logAndFormatFirestoreError(error, OperationType.LIST, path);
+        onError?.(msg);
+      }
+    );
+  } catch (error) {
+    const msg = logAndFormatFirestoreError(error, OperationType.LIST, path);
+    onError?.(msg);
+    return () => {};
+  }
 }
 
 export function subscribeMatchSecret(
   matchId: string,
-  onData: (secret: MatchSecret | null) => void
+  onData: (secret: MatchSecret | null) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = `matches/${matchId}/secrets/room`;
-  return onSnapshot(
-    doc(db, 'matches', matchId, 'secrets', 'room'),
-    (snap) => {
-      onData(snap.exists() ? (snap.data() as MatchSecret) : null);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.GET, path);
-    }
-  );
+  try {
+    return onSnapshot(
+      doc(db, 'matches', matchId, 'secrets', 'room'),
+      (snap) => {
+        onData(snap.exists() ? (snap.data() as MatchSecret) : null);
+      },
+      (error) => {
+        const msg = logAndFormatFirestoreError(error, OperationType.GET, path);
+        onError?.(msg);
+      }
+    );
+  } catch (error) {
+    const msg = logAndFormatFirestoreError(error, OperationType.GET, path);
+    onError?.(msg);
+    return () => {};
+  }
 }
 
 export function isMatchCutoffPassed(match: TournamentMatch): boolean {
-  const startMs = match.startTime?.toMillis?.() ?? 0;
+  const startMs = getTimestampMillis(match.startTime);
   const cutoffMs = startMs - (match.joinCutoffMinutes || 0) * 60_000;
   return Date.now() >= cutoffMs;
 }
@@ -297,11 +388,8 @@ export async function joinMatchTransaction(params: {
 
     return { slotNumber: slotBooked };
   } catch (error) {
-    if (
-      error instanceof Error &&
-      !error.message.includes('Missing or insufficient permissions') &&
-      !error.message.includes('FirebaseError')
-    ) {
+    const hasFirebaseCode = Boolean(error && typeof error === 'object' && 'code' in error);
+    if (error instanceof Error && !hasFirebaseCode && !error.message.includes('FirebaseError')) {
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, `matches/${matchId}/participants/${uid}`);

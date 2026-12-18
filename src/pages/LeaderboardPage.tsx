@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Award, Crosshair, Trophy } from 'lucide-react';
+import { AlertCircle, Award, Crosshair, Trophy } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { useAuth } from '../hooks/useAuth';
@@ -11,14 +11,23 @@ export function LeaderboardPage() {
   const { userProfile } = useAuth();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [timeframe, setTimeframe] = useState<'all' | 'week'>('all');
 
   useEffect(() => {
     setLoading(true);
-    const unsub = subscribeLeaderboard((data) => {
-      setEntries(data);
-      setLoading(false);
-    });
+    setError(null);
+    const unsub = subscribeLeaderboard(
+      (data) => {
+        setEntries(data);
+        setError(null);
+        setLoading(false);
+      },
+      (errMsg) => {
+        setError(errMsg);
+        setLoading(false);
+      }
+    );
     return unsub;
   }, []);
 
@@ -82,6 +91,16 @@ export function LeaderboardPage() {
           </button>
         </div>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <span className="break-words">Failed to load leaderboard: {error}</span>
+        </div>
+      )}
 
       {loading ? (
         <LoadingSpinner label="Loading rankings..." />

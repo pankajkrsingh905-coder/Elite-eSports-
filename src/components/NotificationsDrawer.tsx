@@ -1,8 +1,21 @@
-import { Bell, CheckCheck, Gift, Megaphone, Swords, UserCheck, Video, Wallet, X } from 'lucide-react';
+import { useState } from 'react';
+import {
+  AlertCircle,
+  Bell,
+  CheckCheck,
+  Gift,
+  Megaphone,
+  Swords,
+  UserCheck,
+  Video,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { isBroadcastRead, markNotificationRead } from '../services/communityService';
 import type { AppNotification } from '../types';
 import { formatDateTime } from '../utils/device';
+import { extractFriendlyError } from '../utils/firestoreError';
 import { EmptyState } from './EmptyState';
 
 function getCategoryIcon(category: AppNotification['category']) {
@@ -29,20 +42,41 @@ export function NotificationsDrawer({
   open: boolean;
   onClose: () => void;
 }) {
-  const { notifications, firebaseUser } = useAuth();
+  const { notifications, notificationsError, firebaseUser } = useAuth();
+  const [actionError, setActionError] = useState<string | null>(null);
 
   if (!open) return null;
 
   const uid = firebaseUser?.uid || '';
 
-  const handleMarkAllRead = async () => {
-    for (const n of notifications) {
-      const unread = n.uid === 'ALL' ? !isBroadcastRead(n.id, uid) : !n.read;
-      if (unread) {
-        await markNotificationRead(n, uid);
-      }
+  const handleMarkOneRead = async (item: AppNotification) => {
+    setActionError(null);
+    try {
+      await markNotificationRead(item, uid);
+    } catch (err) {
+      const msg = extractFriendlyError(err);
+      console.log('Mark notification read failed:', err);
+      setActionError(msg);
     }
   };
+
+  const handleMarkAllRead = async () => {
+    setActionError(null);
+    try {
+      for (const n of notifications) {
+        const unread = n.uid === 'ALL' ? !isBroadcastRead(n.id, uid) : !n.read;
+        if (unread) {
+          await markNotificationRead(n, uid);
+        }
+      }
+    } catch (err) {
+      const msg = extractFriendlyError(err);
+      console.log('Mark all notifications read failed:', err);
+      setActionError(msg);
+    }
+  };
+
+  const visibleError = actionError || notificationsError;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm">
@@ -75,6 +109,16 @@ export function NotificationsDrawer({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {visibleError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <span className="break-words">{visibleError}</span>
+            </div>
+          )}
+
           {notifications.length === 0 ? (
             <EmptyState
               icon={<Bell className="w-5 h-5" />}
@@ -88,7 +132,7 @@ export function NotificationsDrawer({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => markNotificationRead(item, uid)}
+                  onClick={() => handleMarkOneRead(item)}
                   className={`w-full text-left p-4 rounded-2xl border transition-colors ${
                     unread
                       ? 'bg-[#141720] border-red-500/40'

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   ChevronRight,
   Edit3,
   FileText,
@@ -32,13 +33,24 @@ export function ProfilePage() {
   const [reqReason, setReqReason] = useState('');
   const [reqLoading, setReqLoading] = useState(false);
   const [reqFeedback, setReqFeedback] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [changeRequests, setChangeRequests] = useState<ProfileChangeRequest[]>([]);
 
   const uid = userProfile?.uid || '';
 
   useEffect(() => {
     if (!uid) return;
-    const unsub = subscribeUserProfileChangeRequests(uid, setChangeRequests);
+    setPageError(null);
+    const unsub = subscribeUserProfileChangeRequests(
+      uid,
+      (items) => {
+        setChangeRequests(items);
+        setPageError(null);
+      },
+      (errMsg) => {
+        setPageError(`Failed to load profile requests: ${errMsg}`);
+      }
+    );
     return unsub;
   }, [uid]);
 
@@ -76,8 +88,28 @@ export function ProfilePage() {
 
   const latestChangeReq = changeRequests[0];
 
+  const handleLogout = async () => {
+    setPageError(null);
+    try {
+      await logoutUser();
+    } catch (err) {
+      const msg = extractFriendlyError(err);
+      console.log('Logout failed:', err);
+      setPageError(msg);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-8">
+      {pageError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <span className="break-words">{pageError}</span>
+        </div>
+      )}
       {/* Identity Header */}
       <section className="bg-[#111318] border border-zinc-800 rounded-3xl p-5 space-y-5">
         <div className="flex items-start justify-between gap-4">
@@ -285,7 +317,7 @@ export function ProfilePage() {
 
       <button
         type="button"
-        onClick={() => logoutUser()}
+        onClick={handleLogout}
         className="w-full min-h-[48px] rounded-2xl bg-[#111318] border border-zinc-800 hover:border-red-500/50 text-red-400 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
       >
         <LogOut className="w-4 h-4" />

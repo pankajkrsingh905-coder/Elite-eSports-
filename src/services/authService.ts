@@ -223,7 +223,7 @@ export async function saveUserFcmToken(uid: string, token: string): Promise<void
       fcmTokens: arrayUnion(token),
       updatedAt: serverTimestamp(),
     });
-  } catch {
-    // Non-blocking if token save fails
+  } catch (error) {
+    console.log('FCM token save skipped:', error);
   }
 }

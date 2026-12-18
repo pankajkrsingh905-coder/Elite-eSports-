@@ -8,11 +8,17 @@ import {
   History,
   ImagePlus,
   QrCode,
+  RefreshCw,
   Wallet,
 } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { useAuth } from '../hooks/useAuth';
+import {
+  describeQrImageSource,
+  normalizeQrImageSrc,
+  subscribePaymentSettings,
+} from '../services/adminService';
 import {
   submitAddMoneyRequest,
   submitWithdrawRequest,
@@ -20,7 +26,12 @@ import {
   subscribeUserTransactions,
   subscribeUserWithdrawRequests,
 } from '../services/walletService';
-import type { AddMoneyRequest, WalletTransaction, WithdrawRequest } from '../types';
+import type {
+  AddMoneyRequest,
+  PaymentSettings,
+  WalletTransaction,
+  WithdrawRequest,
+} from '../types';
 import { formatCoins, formatDateTime } from '../utils/device';
 import { extractFriendlyError } from '../utils/firestoreError';
 
@@ -45,18 +56,59 @@ export function WalletPage() {
   const [withdrawReqs, setWithdrawReqs] = useState<WithdrawRequest[]>([]);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const [paymentDoc, setPaymentDoc] = useState<{ exists: boolean; data: PaymentSettings } | null>(
+    null
+  );
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentRetryKey, setPaymentRetryKey] = useState(0);
+  const [qrImgError, setQrImgError] = useState<string | null>(null);
 
   const uid = userProfile?.uid || '';
 
   useEffect(() => {
+    setPaymentError(null);
+    const unsub = subscribePaymentSettings(
+      (res) => {
+        setPaymentDoc(res);
+        setPaymentError(null);
+      },
+      (errMsg) => {
+        setPaymentError(errMsg);
+      }
+    );
+    return unsub;
+  }, [paymentRetryKey]);
+
+  useEffect(() => {
     if (!uid) return;
     setHistoryLoading(true);
-    const u1 = subscribeUserAddMoneyRequests(uid, setAddReqs);
-    const u2 = subscribeUserWithdrawRequests(uid, setWithdrawReqs);
-    const u3 = subscribeUserTransactions(uid, (txs) => {
-      setTransactions(txs);
+    setHistoryError(null);
+
+    const reportHistoryError = (label: string) => (errMsg: string) => {
       setHistoryLoading(false);
-    });
+      setHistoryError(`${label}: ${errMsg}`);
+    };
+
+    const u1 = subscribeUserAddMoneyRequests(
+      uid,
+      setAddReqs,
+      reportHistoryError('Add-money requests')
+    );
+    const u2 = subscribeUserWithdrawRequests(
+      uid,
+      setWithdrawReqs,
+      reportHistoryError('Withdraw requests')
+    );
+    const u3 = subscribeUserTransactions(
+      uid,
+      (txs) => {
+        setTransactions(txs);
+        setHistoryLoading(false);
+      },
+      reportHistoryError('Transactions')
+    );
     return () => {
       u1();
       u2();
@@ -64,12 +116,20 @@ export function WalletPage() {
     };
   }, [uid]);
 
+  const rawDisplayQr = (paymentDoc?.data.qrImage || '').trim();
+  const displayQr = normalizeQrImageSrc(rawDisplayQr);
+  const displayUpi = (paymentDoc?.data.upiId || settings.upiId || '').trim();
+
+  useEffect(() => {
+    setQrImgError(null);
+  }, [rawDisplayQr]);
+
   if (!userProfile) return null;
 
   const handleCopyUpi = async () => {
-    if (!settings.upiId) return;
+    if (!displayUpi) return;
     try {
-      await navigator.clipboard.writeText(settings.upiId);
+      await navigator.clipboard.writeText(displayUpi);
       setCopiedUpi(true);
       setTimeout(() => setCopiedUpi(false), 1500);
     } catch {
@@ -212,32 +272,71 @@ export function WalletPage() {
           <div className="bg-[#111318] border border-zinc-800 rounded-3xl p-5 space-y-4">
             <div className="flex items-center gap-2">
               <QrCode className="w-4 h-4 text-red-500" />
-              <h2 className="text-xl font-display font-bold text-white">Pay via UPI or QR</h2>
+              <h2 className="text-xl font-display font-bold text-white">
+                {displayQr ? 'Pay via UPI or QR' : 'Pay via UPI'}
+              </h2>
             </div>
 
-            {settings.qrCodeUrl ? (
-              <div className="bg-white rounded-2xl p-3 w-48 h-48 mx-auto flex items-center justify-center overflow-hidden">
-                <img
-                  src={settings.qrCodeUrl}
-                  alt="Admin Payment QR Code"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain"
-                />
-              </div>
-            ) : (
-              <div className="p-6 rounded-2xl bg-[#090B0F] border border-zinc-800 text-center text-xs text-zinc-500">
-                QR code not uploaded yet by admin.
+            {paymentError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start justify-between gap-2"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="break-words">
+                    Failed to load payment QR/UPI: {paymentError}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPaymentRetryKey((k) => k + 1)}
+                  className="px-2.5 py-1 rounded-lg bg-red-900/60 border border-red-500/40 text-red-100 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Retry
+                </button>
               </div>
             )}
+
+            {rawDisplayQr ? (
+              !displayQr || qrImgError ? (
+                <div
+                  role="alert"
+                  className="p-5 rounded-2xl bg-red-950/40 border border-red-500/40 text-center text-xs text-red-200 space-y-1.5"
+                >
+                  <p>
+                    {qrImgError ||
+                      `QR image format is invalid (${describeQrImageSource(rawDisplayQr)}).`}
+                  </p>
+                  <p className="text-red-300/80">
+                    Please pay using the UPI ID below or ask the admin to re-upload the QR code.
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-white rounded-2xl p-3 w-48 h-48 mx-auto flex items-center justify-center overflow-hidden">
+                  <img
+                    src={displayQr}
+                    alt="Admin Payment QR Code"
+                    onError={() => {
+                      const detail = describeQrImageSource(displayQr);
+                      console.log('Add Money QR image failed to render:', detail);
+                      setQrImgError(`QR image failed to display (${detail}).`);
+                    }}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              )
+            ) : null}
 
             <div className="p-3.5 rounded-2xl bg-[#090B0F] border border-zinc-800 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[11px] text-zinc-500">Official UPI ID</p>
                 <p className="text-sm font-mono font-bold text-white truncate">
-                  {settings.upiId || 'Not configured yet'}
+                  {displayUpi || 'Not configured yet'}
                 </p>
               </div>
-              {settings.upiId && (
+              {displayUpi && (
                 <button
                   type="button"
                   onClick={handleCopyUpi}
@@ -424,6 +523,16 @@ export function WalletPage() {
               Add / Withdraw Requests ({mergedRequests.length})
             </button>
           </div>
+
+          {historyError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <span className="break-words">{historyError}</span>
+            </div>
+          )}
 
           {historyLoading ? (
             <LoadingSpinner label="Loading wallet history..." />

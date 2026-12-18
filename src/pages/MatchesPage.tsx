@@ -8,7 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 import type { MatchStatus, TournamentMatch } from '../types';
 
 export function MatchesPage() {
-  const { userProfile, matches, matchesLoading } = useAuth();
+  const { userProfile, matches, matchesLoading, matchesError } = useAuth();
   const [tab, setTab] = useState<'upcoming' | 'live' | 'completed'>('upcoming');
   const [myMatchesOnly, setMyMatchesOnly] = useState(false);
   const [joiningMatch, setJoiningMatch] = useState<TournamentMatch | null>(null);
@@ -69,6 +69,12 @@ export function MatchesPage() {
           </button>
         ))}
       </div>
+
+      {matchesError && (
+        <div className="p-4 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200">
+          Failed to load matches: {matchesError}
+        </div>
+      )}
 
       {matchesLoading ? (
         <LoadingSpinner label="Syncing live matches..." />

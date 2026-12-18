@@ -11,26 +11,27 @@ import type { TournamentMatch } from '../types';
 type HomeCategory = 'br' | 'tdm' | '1v1';
 
 export function HomePage() {
-  const { userProfile, matches, matchesLoading, notices } = useAuth();
+  const { userProfile, matches, matchesLoading, matchesError, notices } = useAuth();
   const [category, setCategory] = useState<HomeCategory>('br');
   const [brMode, setBrMode] = useState<'solo' | 'duo' | 'squad'>('solo');
   const [joiningMatch, setJoiningMatch] = useState<TournamentMatch | null>(null);
   const [joinedSuccess, setJoinedSuccess] = useState<string | null>(null);
 
-  const activeMatches = useMemo(
-    () => matches.filter((m) => m.status === 'upcoming' || m.status === 'live'),
-    [matches]
-  );
-
   const displayedMatches = useMemo(() => {
-    if (category === 'br') {
-      return activeMatches.filter((m) => m.map === 'Battle Ground' && m.mode === brMode);
-    }
-    if (category === 'tdm') {
-      return activeMatches.filter((m) => m.map === 'TDM' && m.mode !== '1v1');
-    }
-    return activeMatches.filter((m) => m.mode === '1v1');
-  }, [activeMatches, category, brMode]);
+    return matches.filter((m) => {
+      const mapVal = (m.map || '').trim().toLowerCase();
+      const modeVal = (m.mode || '').trim().toLowerCase();
+
+      if (category === 'br') {
+        const isBrMap = mapVal === 'battle ground' || mapVal === 'br' || mapVal === '';
+        return isBrMap && modeVal === brMode;
+      }
+      if (category === 'tdm') {
+        return mapVal === 'tdm' && modeVal !== '1v1' && modeVal !== '1 vs 1';
+      }
+      return modeVal === '1v1' || modeVal === '1 vs 1';
+    });
+  }, [matches, category, brMode]);
 
   const latestNotice = notices[0];
   const uid = userProfile?.uid || '';
@@ -157,6 +158,15 @@ export function HomePage() {
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {matchesError && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 break-words"
+        >
+          Failed to load matches: {matchesError}
         </div>
       )}
 

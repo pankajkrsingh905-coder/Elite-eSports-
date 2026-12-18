@@ -374,17 +374,18 @@ service cloud.firestore {
 
     function isValidAppSettings(data) {
       return data.keys().hasAll([
-          'upiId', 'qrCodeUrl', 'minAddMoney', 'maxAddMoney',
+          'upiId', 'minAddMoney', 'maxAddMoney',
           'minWithdraw', 'maxWithdraw', 'referralBonus', 'helplineNumber',
           'youtubeUrl', 'pushMinutesBeforeMatch', 'rulesText', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'upiId', 'qrCodeUrl', 'minAddMoney', 'maxAddMoney',
+          'upiId', 'qrImage', 'qrCodeUrl', 'minAddMoney', 'maxAddMoney',
           'minWithdraw', 'maxWithdraw', 'referralBonus', 'helplineNumber',
           'youtubeUrl', 'pushMinutesBeforeMatch', 'rulesText', 'updatedAt'
         ]) &&
         isValidString(data.upiId, 0, 120) &&
-        isValidString(data.qrCodeUrl, 0, 1000) &&
+        (!('qrImage' in data) || isValidString(data.qrImage, 0, 950000)) &&
+        (!('qrCodeUrl' in data) || isValidString(data.qrCodeUrl, 0, 1000)) &&
         isNonNegNumber(data.minAddMoney) &&
         isNonNegNumber(data.maxAddMoney) &&
         data.maxAddMoney >= data.minAddMoney &&
@@ -396,6 +397,13 @@ service cloud.firestore {
         isValidString(data.youtubeUrl, 0, 300) &&
         isNonNegNumber(data.pushMinutesBeforeMatch) &&
         isValidString(data.rulesText, 0, 15000) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentSettings(data) {
+      return data.keys().hasAll(['updatedAt']) &&
+        (!('upiId' in data) || isValidString(data.upiId, 0, 120)) &&
+        (!('qrImage' in data) || isValidString(data.qrImage, 0, 950000)) &&
         data.updatedAt is timestamp;
     }
 
@@ -593,8 +601,8 @@ service cloud.firestore {
     }
 
     match /matches/{matchId} {
-      allow get: if isSignedIn() && isValidId(matchId);
-      allow list: if isSignedIn() && resource.data.status in ['upcoming', 'live', 'completed', 'cancelled'];
+      allow get: if isValidId(matchId);
+      allow list: if true;
 
       allow create: if isAdmin() &&
         isValidId(matchId) &&
@@ -612,9 +620,13 @@ service cloud.firestore {
             isVerifiedUser() &&
             existing().status == 'upcoming' &&
             existing().resultsPosted == false &&
+            request.time < existing().startTime - duration.value(existing().joinCutoffMinutes, 'm') &&
             incoming().diff(existing()).affectedKeys().hasOnly(['slotsFilled', 'joinedUids', 'updatedAt']) &&
             incoming().slotsFilled == existing().slotsFilled + 1 &&
             incoming().slotsFilled <= existing().maxPlayers &&
+            incoming().joinedUids.hasAll(existing().joinedUids) &&
+            incoming().joinedUids.size() == existing().joinedUids.size() + 1 &&
+            request.auth.uid in incoming().joinedUids &&
             !exists(/databases/$(database)/documents/matches/$(matchId)/participants/$(request.auth.uid)) &&
             existsAfter(/databases/$(database)/documents/matches/$(matchId)/participants/$(request.auth.uid))
           )
@@ -860,10 +872,24 @@ service cloud.firestore {
     }
 
     match /settings/app {
-      allow get: if isSignedIn();
+      allow get: if true;
       allow list: if false;
       allow create, update: if isAdmin() &&
         isValidAppSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /settings/payment {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isAdmin() &&
+        isValidPaymentSettings(incoming()) &&
+        incoming().keys().hasOnly(['qrImage', 'upiId', 'updatedAt']) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidPaymentSettings(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['qrImage', 'upiId', 'updatedAt']) &&
         incoming().updatedAt == request.time;
       allow delete: if false;
     }

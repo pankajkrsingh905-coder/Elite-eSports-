@@ -15,12 +15,23 @@ export function ReferEarnPage() {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [submissions, setSubmissions] = useState<ReelSubmission[]>([]);
+  const [listError, setListError] = useState<string | null>(null);
 
   const uid = userProfile?.uid || '';
 
   useEffect(() => {
     if (!uid) return;
-    const unsub = subscribeUserReelSubmissions(uid, setSubmissions);
+    setListError(null);
+    const unsub = subscribeUserReelSubmissions(
+      uid,
+      (items) => {
+        setSubmissions(items);
+        setListError(null);
+      },
+      (errMsg) => {
+        setListError(errMsg);
+      }
+    );
     return unsub;
   }, [uid]);
 
@@ -222,6 +233,15 @@ export function ReferEarnPage() {
 
         <div className="bg-[#111318] border border-zinc-800 rounded-3xl p-5 space-y-4">
           <h2 className="text-xl font-display font-bold text-white">Your Reel Submissions</h2>
+          {listError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <span className="break-words">Failed to load submissions: {listError}</span>
+            </div>
+          )}
           {submissions.length === 0 ? (
             <EmptyState
               icon={<Video className="w-5 h-5" />}

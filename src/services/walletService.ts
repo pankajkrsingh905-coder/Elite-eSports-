@@ -19,60 +19,82 @@ import type {
   WithdrawRequest,
 } from '../types';
 import { generateId, sanitizeUtr } from '../utils/device';
-import { handleFirestoreError, OperationType } from '../utils/firestoreError';
+import {
+  handleFirestoreError,
+  logAndFormatFirestoreError,
+  OperationType,
+} from '../utils/firestoreError';
 
 export function subscribeUserAddMoneyRequests(
   uid: string,
-  onData: (reqs: AddMoneyRequest[]) => void
+  onData: (reqs: AddMoneyRequest[]) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = 'addMoneyRequests';
-  const q = query(
-    collection(db, path),
-    where('uid', '==', uid),
-    orderBy('createdAt', 'desc'),
-    limit(50)
-  );
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as AddMoneyRequest)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(
+      collection(db, path),
+      where('uid', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as AddMoneyRequest), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
 export function subscribeUserWithdrawRequests(
   uid: string,
-  onData: (reqs: WithdrawRequest[]) => void
+  onData: (reqs: WithdrawRequest[]) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = 'withdrawRequests';
-  const q = query(
-    collection(db, path),
-    where('uid', '==', uid),
-    orderBy('createdAt', 'desc'),
-    limit(50)
-  );
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as WithdrawRequest)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(
+      collection(db, path),
+      where('uid', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as WithdrawRequest), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
 export function subscribeUserTransactions(
   uid: string,
-  onData: (txs: WalletTransaction[]) => void
+  onData: (txs: WalletTransaction[]) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = 'transactions';
-  const q = query(
-    collection(db, path),
-    where('uid', '==', uid),
-    orderBy('createdAt', 'desc'),
-    limit(100)
-  );
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as WalletTransaction)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(
+      collection(db, path),
+      where('uid', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as WalletTransaction), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
 export async function submitAddMoneyRequest(params: {
@@ -104,10 +126,21 @@ export async function submitAddMoneyRequest(params: {
     if (screenshotFile.size > 5 * 1024 * 1024) {
       throw new Error('Screenshot image must be under 5 MB.');
     }
-    const safeName = screenshotFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const storageRef = ref(storage, `payment_screenshots/${user.uid}/${reqId}_${safeName}`);
-    await uploadBytes(storageRef, screenshotFile);
-    screenshotUrl = await getDownloadURL(storageRef);
+    if (!storage) {
+      throw new Error('Firebase Storage is not available for screenshot uploads. You can submit with your UTR without a screenshot.');
+    }
+    try {
+      const safeName = screenshotFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const storageRef = ref(storage, `payment_screenshots/${user.uid}/${reqId}_${safeName}`);
+      await uploadBytes(storageRef, screenshotFile);
+      screenshotUrl = await getDownloadURL(storageRef);
+    } catch (uploadError) {
+      handleFirestoreError(
+        uploadError,
+        OperationType.WRITE,
+        `payment_screenshots/${user.uid}/${reqId}`
+      );
+    }
   }
 
   const utrRef = doc(db, 'utrs', utr);

@@ -34,6 +34,7 @@ Match prizes and kill rewards are credited to your Winning Wallet after official
 
 export const DEFAULT_APP_SETTINGS = {
   upiId: '',
+  qrImage: '',
   qrCodeUrl: '',
   minAddMoney: 10,
   maxAddMoney: 10000,

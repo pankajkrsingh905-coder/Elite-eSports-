@@ -23,59 +23,100 @@ import type {
   UserProfile,
 } from '../types';
 import { generateId } from '../utils/device';
-import { handleFirestoreError, OperationType } from '../utils/firestoreError';
+import {
+  handleFirestoreError,
+  logAndFormatFirestoreError,
+  OperationType,
+} from '../utils/firestoreError';
 
-export function subscribeLeaderboard(onData: (entries: LeaderboardEntry[]) => void): Unsubscribe {
+export function subscribeLeaderboard(
+  onData: (entries: LeaderboardEntry[]) => void,
+  onError?: (formattedError: string) => void
+): Unsubscribe {
   const path = 'leaderboard';
-  const q = query(collection(db, path), orderBy('totalKills', 'desc'), limit(100));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as LeaderboardEntry)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(collection(db, path), where('totalMatches', '>=', 0), limit(200));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as LeaderboardEntry), uid: d.id }))
+          .sort((a, b) => Number(b.totalKills || 0) - Number(a.totalKills || 0));
+        onData(list);
+      },
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
-export function subscribeAppSettings(onData: (settings: AppSettings) => void): Unsubscribe {
+export function subscribeAppSettings(
+  onData: (settings: AppSettings) => void,
+  onError?: (formattedError: string) => void
+): Unsubscribe {
   const path = 'settings/app';
-  return onSnapshot(
-    doc(db, 'settings', 'app'),
-    (snap) => {
-      if (snap.exists()) {
-        onData({ ...DEFAULT_APP_SETTINGS, ...(snap.data() as AppSettings) });
-      } else {
-        onData({ ...DEFAULT_APP_SETTINGS });
+  try {
+    return onSnapshot(
+      doc(db, 'settings', 'app'),
+      (snap) => {
+        if (snap.exists()) {
+          onData({ ...DEFAULT_APP_SETTINGS, ...(snap.data() as AppSettings) });
+        } else {
+          onData({ ...DEFAULT_APP_SETTINGS });
+        }
+      },
+      (error) => {
+        onError?.(logAndFormatFirestoreError(error, OperationType.GET, path));
       }
-    },
-    (error) => handleFirestoreError(error, OperationType.GET, path)
-  );
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.GET, path));
+    return () => {};
+  }
 }
 
-export function subscribeNotices(onData: (notices: Notice[]) => void): Unsubscribe {
+export function subscribeNotices(
+  onData: (notices: Notice[]) => void,
+  onError?: (formattedError: string) => void
+): Unsubscribe {
   const path = 'notices';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(50));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as Notice)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(50));
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as Notice), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
 export function subscribeUserNotifications(
   uid: string,
-  onData: (items: AppNotification[]) => void
+  onData: (items: AppNotification[]) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = 'notifications';
-  const q = query(
-    collection(db, path),
-    where('uid', 'in', [uid, 'ALL']),
-    orderBy('createdAt', 'desc'),
-    limit(60)
-  );
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as AppNotification)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(
+      collection(db, path),
+      where('uid', 'in', [uid, 'ALL']),
+      orderBy('createdAt', 'desc'),
+      limit(60)
+    );
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as AppNotification), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
 export async function markNotificationRead(notif: AppNotification, currentUid: string): Promise<void> {
@@ -112,20 +153,26 @@ export function isBroadcastRead(notifId: string, uid: string): boolean {
 
 export function subscribeUserReelSubmissions(
   uid: string,
-  onData: (items: ReelSubmission[]) => void
+  onData: (items: ReelSubmission[]) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = 'reelSubmissions';
-  const q = query(
-    collection(db, path),
-    where('uid', '==', uid),
-    orderBy('createdAt', 'desc'),
-    limit(50)
-  );
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as ReelSubmission)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(
+      collection(db, path),
+      where('uid', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    return onSnapshot(
+      q,
+      (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as ReelSubmission), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
 export async function submitReelLink(params: {
@@ -169,20 +216,27 @@ export async function submitReelLink(params: {
 
 export function subscribeUserProfileChangeRequests(
   uid: string,
-  onData: (items: ProfileChangeRequest[]) => void
+  onData: (items: ProfileChangeRequest[]) => void,
+  onError?: (formattedError: string) => void
 ): Unsubscribe {
   const path = 'profileChangeRequests';
-  const q = query(
-    collection(db, path),
-    where('uid', '==', uid),
-    orderBy('createdAt', 'desc'),
-    limit(20)
-  );
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => d.data() as ProfileChangeRequest)),
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
-  );
+  try {
+    const q = query(
+      collection(db, path),
+      where('uid', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(20)
+    );
+    return onSnapshot(
+      q,
+      (snap) =>
+        onData(snap.docs.map((d) => ({ ...(d.data() as ProfileChangeRequest), id: d.id }))),
+      (error) => onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path))
+    );
+  } catch (error) {
+    onError?.(logAndFormatFirestoreError(error, OperationType.LIST, path));
+    return () => {};
+  }
 }
 
 export async function submitProfileChangeRequest(params: {
